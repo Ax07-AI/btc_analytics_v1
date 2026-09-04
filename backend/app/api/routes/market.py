@@ -1,5 +1,6 @@
 from dataclasses import asdict
 from datetime import UTC, datetime
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
@@ -7,7 +8,8 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings, get_settings
 from app.db.session import get_db_session
 from app.market_data.binance import SOURCE, BinanceMarketDataClient, BinanceMarketDataError
-from app.market_data.integrity import find_gaps
+from app.market_data.domain import CandleProvenance
+from app.market_data.integrity import classify_gaps, find_gaps
 from app.market_data.repository import MarketDataRepository
 from app.market_data.schemas import (
     CandleResponse,
@@ -25,8 +27,8 @@ router = APIRouter(prefix="/market", tags=["market-data"])
 
 @router.get("/timeframes", response_model=list[CoverageResponse])
 def list_timeframes(
-    session: Session = Depends(get_db_session),
-    settings: Settings = Depends(get_settings),
+    session: Annotated[Session, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> list[CoverageResponse]:
     repository = MarketDataRepository(session)
     responses: list[CoverageResponse] = []
@@ -53,8 +55,12 @@ def list_timeframes(
                 last_open_time=coverage.last_open_time,
                 last_closed_open_time=coverage.last_closed_open_time,
                 candle_count=coverage.candle_count,
+                native_candle_count=coverage.native_candle_count,
+                synthetic_candle_count=coverage.synthetic_candle_count,
                 closed_candle_count=coverage.closed_candle_count,
                 gap_count=coverage.gap_count,
+                structural_gap_count=coverage.structural_gap_count,
+                unexpected_gap_count=coverage.unexpected_gap_count,
                 historical_complete=coverage.historical_complete,
                 last_sync_at=coverage.last_sync_at,
                 last_integrity_check_at=coverage.last_integrity_check_at,
@@ -66,12 +72,13 @@ def list_timeframes(
 @router.get("/candles", response_model=list[CandleResponse])
 def list_candles(
     timeframe: str,
-    from_time: datetime | None = Query(default=None, alias="from"),
-    to_time: datetime | None = Query(default=None, alias="to"),
+    session: Annotated[Session, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
+    from_time: Annotated[datetime | None, Query(alias="from")] = None,
+    to_time: Annotated[datetime | None, Query(alias="to")] = None,
     closed_only: bool = True,
-    limit: int = Query(default=1000, ge=1, le=5000),
-    session: Session = Depends(get_db_session),
-    settings: Settings = Depends(get_settings),
+    limit: Annotated[int, Query(ge=1, le=5000)] = 1000,
+    provenance: Annotated[CandleProvenance | None, Query()] = None,
 ) -> list[CandleResponse]:
     _validate_or_422(timeframe)
     from_utc = _require_timezone(from_time, "from")
@@ -87,6 +94,7 @@ def list_candles(
         to_time=to_utc,
         closed_only=closed_only,
         limit=limit,
+        provenance=provenance,
     )
     return [CandleResponse.model_validate(row) for row in rows]
 
@@ -94,23 +102,24 @@ def list_candles(
 @router.get("/gaps", response_model=list[GapResponse])
 def list_gaps(
     timeframe: str,
-    session: Session = Depends(get_db_session),
-    settings: Settings = Depends(get_settings),
+    session: Annotated[Session, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> list[GapResponse]:
     _validate_or_422(timeframe)
     repository = MarketDataRepository(session)
-    gaps = find_gaps(
+    raw_gaps = find_gaps(
         repository.open_times(source=SOURCE, symbol=settings.symbol, timeframe=timeframe),
         timeframe,
     )
+    gaps = classify_gaps(raw_gaps, source=SOURCE, symbol=settings.symbol)
     return [GapResponse(**asdict(gap)) for gap in gaps]
 
 
 @router.post("/sync", response_model=SyncResponse)
 def sync_market_data(
     payload: SyncRequest,
-    session: Session = Depends(get_db_session),
-    settings: Settings = Depends(get_settings),
+    session: Annotated[Session, Depends(get_db_session)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> SyncResponse:
     timeframes = payload.timeframes or list(settings.configured_timeframes)
     for timeframe in timeframes:

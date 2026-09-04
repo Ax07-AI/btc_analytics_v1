@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.market_data.binance import SOURCE, BinanceMarketDataClient
 from app.market_data.domain import Gap, UpsertStats
-from app.market_data.integrity import find_gaps, total_missing_candles
+from app.market_data.integrity import classify_gaps, find_gaps, total_missing_candles
 from app.market_data.repository import MarketDataRepository
 from app.market_data.timeframes import milliseconds, next_open_time, validate_timeframe
 
@@ -26,6 +26,8 @@ class SyncResult:
     unchanged: int
     candle_count: int
     gap_count: int
+    structural_gap_count: int
+    unexpected_gap_count: int
     historical_complete: bool
     first_open_time: datetime | None
     last_open_time: datetime | None
@@ -62,6 +64,8 @@ class MarketDataService:
             symbol=self.symbol,
             timeframe=timeframe,
             gap_count=total_missing_candles(gaps),
+            structural_gap_count=total_missing_candles(gaps, kind="structural"),
+            unexpected_gap_count=total_missing_candles(gaps, kind="unexpected"),
         )
         self.session.commit()
         return SyncResult(
@@ -74,6 +78,8 @@ class MarketDataService:
             unchanged=stats.unchanged,
             candle_count=coverage.candle_count,
             gap_count=coverage.gap_count,
+            structural_gap_count=coverage.structural_gap_count,
+            unexpected_gap_count=coverage.unexpected_gap_count,
             historical_complete=coverage.historical_complete,
             first_open_time=coverage.first_open_time,
             last_open_time=coverage.last_open_time,
@@ -81,10 +87,11 @@ class MarketDataService:
 
     def gaps(self, *, timeframe: str) -> list[Gap]:
         validate_timeframe(timeframe)
-        return find_gaps(
+        raw_gaps = find_gaps(
             self.repository.open_times(source=SOURCE, symbol=self.symbol, timeframe=timeframe),
             timeframe,
         )
+        return classify_gaps(raw_gaps, source=SOURCE, symbol=self.symbol)
 
     def _backfill(self, *, timeframe: str, server_time_ms: int) -> tuple[UpsertStats, int]:
         coverage = self.repository.get_or_create_coverage(
@@ -181,7 +188,7 @@ class MarketDataService:
         if latest is None:
             return self._backfill(timeframe=timeframe, server_time_ms=server_time_ms)
 
-        gaps = self.gaps(timeframe=timeframe)
+        gaps = [gap for gap in self.gaps(timeframe=timeframe) if gap.kind == "unexpected"]
         total = UpsertStats()
         pages = 0
         for gap in gaps:

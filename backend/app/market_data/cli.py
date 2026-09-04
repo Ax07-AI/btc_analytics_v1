@@ -52,6 +52,8 @@ def _result_dict(result: object) -> dict[str, object]:
         "unchanged",
         "candle_count",
         "gap_count",
+        "structural_gap_count",
+        "unexpected_gap_count",
         "historical_complete",
         "first_open_time",
         "last_open_time",

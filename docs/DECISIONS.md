@@ -44,3 +44,12 @@ Une décision `Acceptée` peut évoluer, mais son remplacement doit être explic
 - P2 implémente `candles` et `market_data_coverage`; voir `ADR-0009`.
 - Le backend supporte tous les intervalles Binance natifs, avec une liste activée configurable.
 - Les defaults P2 sont `1m,5m,15m,1h,4h,1d`.
+
+## Mise à jour P2.2 — continuité BTCUSDC
+
+| ID | Décision | Statut |
+|---|---|---|
+| D-026 | Les bougies natives BTCUSDC restent la source canonique prioritaire ; une bougie synthétique ne peut jamais les écraser | Acceptée |
+| D-027 | Le trou structurel 2022-09-29 → 2023-03-12 peut être comblé par un proxy BTCBUSD explicitement marqué `synthetic_proxy` | Acceptée |
+| D-028 | Les archives Binance Data Vision sont utilisées pour les marchés historiques/délistés et leur checksum SHA-256 est vérifié | Acceptée |
+| D-029 | Les volumes/trades d'une bougie `synthetic_proxy` représentent l'activité du marché proxy BTCBUSD, pas une activité native BTCUSDC | Acceptée |

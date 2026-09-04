@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     symbol: Literal["BTCUSDC"] = Field(default="BTCUSDC", validation_alias="BTC_SYMBOL")
     binance_base_url: str = "https://data-api.binance.vision"
+    binance_vision_base_url: str = "https://data.binance.vision"
     binance_timeout_seconds: float = 20.0
     binance_max_retries: int = 5
     btc_timeframes: str = "1m,5m,15m,1h,4h,1d"

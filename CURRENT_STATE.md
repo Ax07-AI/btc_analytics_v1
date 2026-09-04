@@ -4,116 +4,72 @@
 
 ## État global
 
-- **Phase actuelle** : `P2 — Market Data Binance`.
-- **Statut** : implémentation P2 livrée ; validation locale PostgreSQL + Binance à effectuer avant P3.
+- **Phase actuelle** : `P2.2 — Market Data continuity`.
+- **Statut** : code prêt ; validation locale du remplissage synthétique à effectuer avant P3.
 - **Instrument canonique** : Binance Spot `BTCUSDC`.
 - **Backend** : FastAPI + SQLAlchemy + Alembic.
 - **Frontend** : Next.js + TypeScript + pnpm + shadcn/ui + TradingView Lightweight Charts™.
 - **Base** : PostgreSQL local via Compose.
-- **Ingestion Binance** : implémentée.
 - **Indicateurs / events / patterns / forward analysis** : non implémentés volontairement.
 
-## P2 implémenté
+## Market Data disponible
 
-### Market data
+P2 fournit : backfill Binance, sync incrémentale, idempotence, gaps, repair, API et couverture par timeframe.
 
-- client REST public Binance ;
-- `BTCUSDC` validé via `exchangeInfo` ;
-- support des intervalles natifs Binance ;
-- defaults configurés : `1m,5m,15m,1h,4h,1d` ;
-- backfill historique paginé par 1000 ;
-- curseur de reprise commité page par page ;
-- upsert idempotent ;
-- persistance de la bougie ouverte avec `is_closed=false` ;
-- synchronisation incrémentale ;
-- détection des gaps ;
-- tentative de réparation des gaps ;
-- retry/backoff Binance sur rate limit et erreurs serveur.
+P2.1 distingue les gaps `structural` des gaps `unexpected`.
 
-### Stockage
+P2.2 ajoute une continuité contrôlée pour le trou historique BTCUSDC :
 
-Migration `0002_market_data` :
+- proxy : `BTCBUSD` ;
+- source d'archive : Binance Data Vision ;
+- checksum SHA-256 vérifié ;
+- provenance persistée : `native` / `synthetic_proxy` ;
+- `source_symbol=BTCBUSD` sur les bougies reconstruites ;
+- priorité absolue aux bougies natives ;
+- compteurs `native_candle_count` et `synthetic_candle_count` ;
+- filtre API par provenance.
 
-- `candles` ;
-- `market_data_coverage`.
+## Migrations
 
-Identité canonique candle :
+- `0001_bootstrap`
+- `0002_market_data`
+- `0003_structural_gaps`
+- `0004_candle_provenance`
 
-```text
-(source, symbol, timeframe, open_time)
-```
-
-### API
-
-- `GET /api/v1/market/timeframes`
-- `GET /api/v1/market/candles`
-- `GET /api/v1/market/gaps`
-- `POST /api/v1/market/sync`
-
-### CLI
+## Commandes de validation locale
 
 ```text
-make market-backfill TIMEFRAME=1h
-make market-backfill-all
-make market-sync TIMEFRAME=1h
-make market-sync-all
-make market-repair TIMEFRAME=1h
-make market-repair-all
-```
-
-## Validation déjà effectuée dans l'environnement de génération
-
-- tests Python : `12 passed` ;
-- compilation Python : OK ;
-- migrations `0001 -> 0002` validées sur SQLite de contrôle ;
-- installation `uv sync` non vérifiable dans cet environnement faute d'accès réseau PyPI ;
-- validation réelle contre Binance et PostgreSQL local à faire sur la machine de développement.
-
-## Validation locale à faire maintenant
-
-Depuis la racine du projet :
-
-```text
-make db-up
-make backend-install
 make migrate
-make backend-test
+make backend-check
+make market-fill-continuity TIMEFRAME=1d
 ```
 
-Puis tester d'abord un timeframe court :
+Résultat attendu pour `1d` après P2.2 :
 
 ```text
-make market-backfill TIMEFRAME=1d
+gap_count = 0
+structural_gap_count = 0
+unexpected_gap_count = 0
+synthetic_candle_count = 163
 ```
 
-Vérifier :
+Puis vérifier :
 
 ```text
 GET /api/v1/market/timeframes
-GET /api/v1/market/candles?timeframe=1d&limit=20
+GET /api/v1/market/candles?timeframe=1d&from=2022-09-28T00:00:00Z&to=2023-03-13T00:00:00Z&limit=500
+GET /api/v1/market/candles?timeframe=1d&provenance=synthetic_proxy&limit=500
 GET /api/v1/market/gaps?timeframe=1d
 ```
 
-Après validation du mécanisme, lancer les autres timeframes. Éviter de commencer par tous les timeframes simultanément avant d'avoir validé `1d` ou `1h`.
+## Caveat analytique obligatoire
+
+Une bougie `synthetic_proxy` n'est pas une transaction native BTCUSDC. Son prix et son activité viennent de BTCBUSD sous l'hypothèse de continuité 1:1 BUSD/USDC utilisée par Binance pendant cette période. Les futurs indicateurs basés uniquement sur le prix peuvent choisir de l'inclure ; les analyses de volume devront traiter explicitement cette provenance.
 
 ## Prochaine phase après validation
 
-`P3 — Visualisation des chandeliers` :
+`P3 — Visualisation des chandeliers` : chargement FastAPI, TradingView Lightweight Charts, sélection timeframe shadcn/ui, volume et chargement progressif.
 
-- page Market réelle ;
-- lecture de `/market/candles` ;
-- sélection timeframe ;
-- TradingView Lightweight Charts ;
-- volume ;
-- chargement progressif par plage ;
-- shadcn/ui pour les contrôles.
+## Interdictions de scope
 
-## Interdictions de scope toujours actives
-
-Ne pas introduire : stratégie, backtest, scanner, position, trade, PnL, ML ou « signal d'achat/vente ».
-
-## Règle IA
-
-Avant toute modification : lire `PROJECT.md`, `CURRENT_STATE.md`, `ROADMAP.md`, `ARCHITECTURE.md`, `AI_INSTRUCTIONS.md` et la documentation métier de la phase.
-
-À la fin de chaque lot : mettre à jour ce fichier avec ce qui a réellement été exécuté/testé, sans transformer une intention en fait.
+Ne pas introduire : stratégie, backtest, scanner, position, trade, PnL, ML ou signal d'achat/vente.

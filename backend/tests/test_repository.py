@@ -1,3 +1,4 @@
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -53,3 +54,31 @@ def test_upsert_is_idempotent_and_updates_changed_source_values() -> None:
     assert changed.updated == 1
     assert count == 1
     assert stored_close == Decimal("101.500000000000000000")
+
+
+def test_native_candle_has_priority_over_synthetic_proxy() -> None:
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+
+    synthetic = replace(
+        _candle(close="99.0"),
+        provenance="synthetic_proxy",
+        source_symbol="BTCBUSD",
+        provenance_note="proxy",
+    )
+    native = _candle(close="101.0")
+
+    with Session(engine, expire_on_commit=False) as session:
+        repository = MarketDataRepository(session)
+        first = repository.upsert_candles([synthetic])
+        promoted = repository.upsert_candles([native])
+        rejected_proxy = repository.upsert_candles([synthetic])
+        session.commit()
+        row = session.scalar(select(Candle))
+
+    assert first.inserted == 1
+    assert promoted.updated == 1
+    assert rejected_proxy.unchanged == 1
+    assert row is not None
+    assert row.provenance == "native"
+    assert row.close == Decimal("101.000000000000000000")

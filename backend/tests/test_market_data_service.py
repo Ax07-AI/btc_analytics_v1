@@ -94,6 +94,8 @@ def test_backfill_is_complete_and_replay_is_idempotent() -> None:
     assert first.inserted == 3
     assert first.historical_complete is True
     assert first.gap_count == 0
+    assert first.structural_gap_count == 0
+    assert first.unexpected_gap_count == 0
     assert second.inserted == 0
     assert second.unchanged == 1
     assert count == 3

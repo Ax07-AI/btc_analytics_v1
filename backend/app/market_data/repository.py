@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
-from app.market_data.domain import MarketCandle, UpsertStats
+from app.market_data.domain import CandleProvenance, MarketCandle, UpsertStats
 from app.market_data.models import Candle, MarketDataCoverage
 
 
@@ -33,8 +33,16 @@ class MarketDataRepository:
         for incoming in candles:
             row = existing.get(_time_key(incoming.open_time))
             if row is None:
-                self.session.add(_to_model(incoming, now=now))
+                model = _to_model(incoming, now=now)
+                self.session.add(model)
+                existing[_time_key(incoming.open_time)] = model
                 inserted += 1
+                continue
+
+            # Native Binance BTCUSDC always wins. A reconstructed continuity candle must
+            # never overwrite a native candle at the same identity.
+            if row.provenance == "native" and incoming.provenance != "native":
+                unchanged += 1
                 continue
 
             if _matches(row, incoming):
@@ -107,6 +115,8 @@ class MarketDataRepository:
         symbol: str,
         timeframe: str,
         gap_count: int,
+        structural_gap_count: int,
+        unexpected_gap_count: int,
         integrity_checked: bool = True,
     ) -> MarketDataCoverage:
         filters = (
@@ -119,6 +129,8 @@ class MarketDataRepository:
                 func.min(Candle.open_time),
                 func.max(Candle.open_time),
                 func.count(Candle.id),
+                func.count(Candle.id).filter(Candle.provenance == "native"),
+                func.count(Candle.id).filter(Candle.provenance == "synthetic_proxy"),
                 func.count(Candle.id).filter(Candle.is_closed.is_(True)),
                 func.max(Candle.open_time).filter(Candle.is_closed.is_(True)),
             ).where(*filters)
@@ -128,9 +140,13 @@ class MarketDataRepository:
         row.first_open_time = aggregate[0]
         row.last_open_time = aggregate[1]
         row.candle_count = int(aggregate[2] or 0)
-        row.closed_candle_count = int(aggregate[3] or 0)
-        row.last_closed_open_time = aggregate[4]
+        row.native_candle_count = int(aggregate[3] or 0)
+        row.synthetic_candle_count = int(aggregate[4] or 0)
+        row.closed_candle_count = int(aggregate[5] or 0)
+        row.last_closed_open_time = aggregate[6]
         row.gap_count = gap_count
+        row.structural_gap_count = structural_gap_count
+        row.unexpected_gap_count = unexpected_gap_count
         now = datetime.now(UTC)
         row.last_sync_at = now
         if integrity_checked:
@@ -162,6 +178,7 @@ class MarketDataRepository:
         to_time: datetime | None,
         closed_only: bool,
         limit: int,
+        provenance: CandleProvenance | None = None,
     ) -> list[Candle]:
         statement: Select[tuple[Candle]] = select(Candle).where(
             Candle.source == source,
@@ -174,6 +191,8 @@ class MarketDataRepository:
             statement = statement.where(Candle.open_time <= to_time)
         if closed_only:
             statement = statement.where(Candle.is_closed.is_(True))
+        if provenance is not None:
+            statement = statement.where(Candle.provenance == provenance)
         statement = statement.order_by(Candle.open_time.asc()).limit(limit)
         return list(self.session.scalars(statement))
 
@@ -195,6 +214,9 @@ def _to_model(candle: MarketCandle, *, now: datetime) -> Candle:
         taker_buy_base_volume=candle.taker_buy_base_volume,
         taker_buy_quote_volume=candle.taker_buy_quote_volume,
         is_closed=candle.is_closed,
+        provenance=candle.provenance,
+        source_symbol=candle.source_symbol,
+        provenance_note=candle.provenance_note,
         created_at=now,
         updated_at=now,
     )
@@ -213,6 +235,9 @@ def _matches(row: Candle, candle: MarketCandle) -> bool:
         and row.taker_buy_base_volume == candle.taker_buy_base_volume
         and row.taker_buy_quote_volume == candle.taker_buy_quote_volume
         and row.is_closed == candle.is_closed
+        and row.provenance == candle.provenance
+        and row.source_symbol == candle.source_symbol
+        and row.provenance_note == candle.provenance_note
     )
 
 
@@ -228,6 +253,9 @@ def _apply(row: Candle, candle: MarketCandle) -> None:
     row.taker_buy_base_volume = candle.taker_buy_base_volume
     row.taker_buy_quote_volume = candle.taker_buy_quote_volume
     row.is_closed = candle.is_closed
+    row.provenance = candle.provenance
+    row.source_symbol = candle.source_symbol
+    row.provenance_note = candle.provenance_note
 
 
 def _time_key(value: datetime) -> datetime:

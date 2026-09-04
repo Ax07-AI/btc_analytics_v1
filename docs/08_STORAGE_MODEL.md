@@ -80,3 +80,18 @@ Aucune table : trades, positions, orders, portfolios, strategies, backtests ou M
 - `0002_market_data` : `candles` + `market_data_coverage`.
 
 Aucun changement manuel du schéma n'est canonique.
+
+## 6. Provenance P2.2
+
+Migration `0004_candle_provenance` ajoute à `candles` :
+
+- `provenance`: `native` ou `synthetic_proxy` ;
+- `source_symbol`: symbole Binance utilisé pour une reconstruction, par exemple `BTCBUSD` ;
+- `provenance_note`: justification lisible de la reconstruction.
+
+`market_data_coverage` ajoute :
+
+- `native_candle_count` ;
+- `synthetic_candle_count`.
+
+L'identité `(source, symbol, timeframe, open_time)` ne change pas. La règle d'upsert garantit `native > synthetic_proxy`.

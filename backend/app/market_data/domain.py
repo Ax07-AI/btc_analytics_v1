@@ -1,6 +1,10 @@
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
+from typing import Literal
+
+GapKind = Literal["structural", "unexpected"]
+CandleProvenance = Literal["native", "synthetic_proxy"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -20,6 +24,9 @@ class MarketCandle:
     taker_buy_base_volume: Decimal
     taker_buy_quote_volume: Decimal
     is_closed: bool
+    provenance: CandleProvenance = "native"
+    source_symbol: str | None = None
+    provenance_note: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -30,6 +37,8 @@ class Gap:
     first_missing_open_time: datetime
     last_missing_open_time: datetime
     missing_candles: int
+    kind: GapKind = "unexpected"
+    reason: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

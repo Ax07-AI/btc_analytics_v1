@@ -262,3 +262,14 @@ Cette arborescence est maintenant matérialisée. P2 implémente réellement `ma
 - pas de propriété `buy_signal` / `sell_signal` comme concept canonique ;
 - pas de `position`, `entry`, `exit`, `pnl` dans le modèle analytique ;
 - pas de calcul d'indicateur divergent entre frontend et backend.
+
+
+## P2.2 — couche de continuité
+
+```text
+BTCUSDC native Binance ----------------------------┐
+                                                  ├─> candles BTCUSDC résolues
+BTCBUSD Data Vision --[structural gap only]------>│   provenance obligatoire
+```
+
+La continuité synthétique ne remplace jamais une bougie native. Elle sert uniquement à éviter une rupture analytique lorsque le marché BTCUSDC était indisponible sur Binance.

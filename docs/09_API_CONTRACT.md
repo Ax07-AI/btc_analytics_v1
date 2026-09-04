@@ -89,3 +89,20 @@ Leur JSON n'est pas figé en P2.
 - pagination/limites pour listes importantes ;
 - logique analytique backend ;
 - aucun endpoint backtest/strategy/signal/trade/ML.
+
+## Extension P2.2 — provenance
+
+`GET /api/v1/market/candles` retourne désormais :
+
+- `provenance` ;
+- `source_symbol` ;
+- `provenance_note`.
+
+Filtre optionnel :
+
+```text
+?provenance=native
+?provenance=synthetic_proxy
+```
+
+`GET /api/v1/market/timeframes` expose également `native_candle_count` et `synthetic_candle_count`.

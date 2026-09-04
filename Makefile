@@ -8,7 +8,7 @@ endif
 
 TIMEFRAME ?= 1h
 
-.PHONY: setup env db-up db-down backend-install backend-dev backend-test backend-check migrate frontend-install frontend-ui-init frontend-dev frontend-check check market-backfill market-backfill-all market-sync market-sync-all market-repair market-repair-all
+.PHONY: setup env db-up db-down backend-install backend-dev backend-test backend-check migrate frontend-install frontend-ui-init frontend-dev frontend-check check market-backfill market-backfill-all market-sync market-sync-all market-repair market-repair-all market-fill-continuity market-fill-continuity-all
 
 env:
 	@$(COPY_ENV)
@@ -26,7 +26,7 @@ backend-install:
 	cd backend && uv sync --all-groups
 
 backend-dev: env
-	cd backend && uv run fastapi dev app/main.py --host 127.0.0.1 --port 8000
+	cd backend && uv run uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
 
 backend-test:
 	cd backend && uv run pytest
@@ -54,6 +54,12 @@ market-repair: env
 
 market-repair-all: env
 	cd backend && uv run python -m app.market_data.cli repair --all
+
+market-fill-continuity: env
+	cd backend && uv run python -m app.market_data.continuity_cli --timeframe $(TIMEFRAME)
+
+market-fill-continuity-all: env
+	cd backend && uv run python -m app.market_data.continuity_cli --all
 
 frontend-install:
 	cd frontend && pnpm install

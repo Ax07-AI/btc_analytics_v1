@@ -153,3 +153,26 @@ Les longues opérations historiques sont préférablement lancées via CLI.
 L'API Binance limite une requête kline à 1000 éléments. Le client P2 respecte cette limite et traite les réponses de rate limit/server error par retry/backoff.
 
 L'API destinée au frontend limite une réponse candles à 5000 éléments ; P3 ajoutera la stratégie de chargement progressif du chart.
+
+## 12. Continuité synthétique du trou BTCUSDC
+
+Binance a supprimé les paires USDC fin septembre 2022, puis a réintroduit BTCUSDC en mars 2023. Le dataset natif BTCUSDC contient donc une interruption structurelle. P2.2 permet de produire une série de continuité sans masquer cette origine.
+
+Commande :
+
+```bash
+make market-fill-continuity TIMEFRAME=1d
+make market-fill-continuity-all
+```
+
+Règles :
+
+- seules les plages classées `structural` peuvent être remplies ;
+- la source proxy est `BTCBUSD` pendant cette fenêtre ;
+- les données sont lues depuis les archives officielles Binance Data Vision ;
+- chaque archive ZIP est vérifiée par son fichier `.CHECKSUM` SHA-256 ;
+- chaque bougie reconstruite garde `source=binance_spot`, `symbol=BTCUSDC`, mais porte `provenance=synthetic_proxy` et `source_symbol=BTCBUSD` ;
+- une bougie native a toujours priorité sur une bougie synthétique ;
+- l'API peut filtrer `provenance=native` ou `provenance=synthetic_proxy`.
+
+Attention : le proxy reprend également les volumes, quote volumes et nombres de trades du marché BTCBUSD. Ces champs décrivent donc l'activité du marché proxy, pas une activité hypothétique BTCUSDC. Les futures analyses utilisant le volume devront décider explicitement si elles acceptent ou excluent ces bougies.

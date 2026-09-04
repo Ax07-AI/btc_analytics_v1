@@ -240,3 +240,15 @@ Toute nouvelle idée doit être classée :
 - hors périmètre.
 
 Les idées de stratégie, backtest, scanner ou ML vont automatiquement dans **hors périmètre** tant que `PROJECT.md` n'est pas officiellement modifié.
+
+
+## P2.2 — continuité historique BTCUSDC
+
+- [x] classifier le trou structurel connu ;
+- [x] ajouter la provenance candle ;
+- [x] lire les archives historiques Binance Data Vision ;
+- [x] vérifier les checksums ;
+- [x] protéger les bougies natives contre tout overwrite synthétique ;
+- [x] exposer la provenance par API ;
+- [ ] valider localement `1d` puis les autres timeframes ;
+- [ ] taguer `p2-market-data` après validation réelle.

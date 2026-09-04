@@ -153,3 +153,15 @@ Vérification :
 ```powershell
 make --version
 ```
+
+## P2.2 — continuité historique BTCUSDC
+
+Le trou structurel BTCUSDC de fin septembre 2022 à mars 2023 peut être rempli par un proxy Binance `BTCBUSD` explicitement marqué comme synthétique :
+
+```bash
+make market-fill-continuity TIMEFRAME=1d
+make market-fill-continuity-all
+```
+
+Les bougies natives restent prioritaires. L’API expose `provenance`, `source_symbol`, ainsi que les compteurs native/synthetic.
+
