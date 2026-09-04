@@ -1,0 +1,127 @@
+# Tests & Qualité
+
+## 1. Principe
+
+Le risque principal n'est pas seulement un bug classique : c'est une analyse qui paraît plausible mais utilise une information future ou mélange des définitions.
+
+La causalité et la reproductibilité sont donc des propriétés testées.
+
+## 2. Pyramid de tests
+
+### Unit tests
+
+- normalisation de bougie ;
+- indicateurs ;
+- détecteurs d'events ;
+- pivots ;
+- pattern transitions ;
+- métriques forward ;
+- parse/validation des contextes.
+
+### Integration tests
+
+- Binance pagination avec réponses simulées ;
+- persistence + contraintes ;
+- migration ;
+- résolution de contextes sur fixtures ;
+- API + DB.
+
+### End-to-end
+
+À partir de P9 :
+
+- ouvrir Market ;
+- afficher candles ;
+- activer marker ;
+- construire contexte ;
+- lancer analyse ;
+- ouvrir une occurrence sur le chart.
+
+## 3. Tests de causalité
+
+### Truncation test
+
+Pour une série historique :
+
+1. calculer jusqu'à T ;
+2. calculer jusqu'à T+N ;
+3. comparer tout résultat censé être connu à T.
+
+Une divergence indique potentiellement un lookahead ou une définition de confirmation mal horodatée.
+
+### Pattern known-at test
+
+Un pivot/pattern utilisant des barres de confirmation à droite doit enregistrer la date à laquelle il devient connaissable.
+
+## 4. Fixtures synthétiques
+
+Créer de petites séries artificielles pour :
+
+- cross exact ;
+- pas de cross ;
+- égalité ;
+- gaps ;
+- triangle clair ;
+- double top tolérance limite ;
+- invalidation ;
+- first-hit simple ;
+- double first-hit même candle ambigu.
+
+## 5. Tests d'intégrité data
+
+- unicité ;
+- chronologie ;
+- OHLC cohérent ;
+- gaps ;
+- idempotence de sync ;
+- dernière candle close correctement identifiée.
+
+## 6. Golden/reference tests
+
+Pour les indicateurs, conserver de petites séries et sorties attendues versionnées. Si une dépendance externe change un calcul, la différence doit être examinée et documentée.
+
+## 7. Tests d'API
+
+- validation des timestamps/timeframes ;
+- bornes de pagination ;
+- erreurs structurées ;
+- ordre stable ;
+- sérialisation numérique ;
+- context JSON invalides rejetés proprement.
+
+## 8. Performance
+
+Pas de micro-optimisation sans mesure.
+
+Tests ciblés à P10 :
+
+- lecture chart sur période usuelle ;
+- résolution d'un contexte simple sur historique complet ;
+- analyse forward de milliers d'anchors ;
+- taille des payloads.
+
+## 9. Definition of Done d'une feature
+
+- contrat documenté ;
+- tests unitaires ;
+- cas limites ;
+- causalité vérifiée si applicable ;
+- migration si nécessaire ;
+- API documentée si exposée ;
+- UI testée si visible ;
+- `CURRENT_STATE.md` actualisé.
+
+## 10. Couverture P2 réellement présente
+
+Le lot P2 ajoute des tests exécutables pour :
+
+- parsing d'une kline Binance sans passage par `float` ;
+- retry après `429` ;
+- validation des timeframes et du calendrier mensuel ;
+- détection et comptage des gaps ;
+- idempotence d'upsert ;
+- mise à jour d'une bougie existante ;
+- backfill puis replay idempotent sur une base SQLite de test ;
+- health/configuration existantes.
+
+La validation finale doit également inclure localement PostgreSQL réel, migration Alembic et un backfill Binance `1d` avant de lancer les timeframes plus volumineux.

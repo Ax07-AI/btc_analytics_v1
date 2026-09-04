@@ -1,0 +1,70 @@
+ifeq ($(OS),Windows_NT)
+SHELL := cmd.exe
+COPY_ENV = if not exist .env copy .env.example .env >NUL
+else
+SHELL := /bin/sh
+COPY_ENV = test -f .env || cp .env.example .env
+endif
+
+TIMEFRAME ?= 1h
+
+.PHONY: setup env db-up db-down backend-install backend-dev backend-test backend-check migrate frontend-install frontend-ui-init frontend-dev frontend-check check market-backfill market-backfill-all market-sync market-sync-all market-repair market-repair-all
+
+env:
+	@$(COPY_ENV)
+
+setup: env backend-install frontend-install
+
+# Requires Docker or a compatible Compose implementation.
+db-up: env
+	docker compose up -d postgres
+
+db-down:
+	docker compose down
+
+backend-install:
+	cd backend && uv sync --all-groups
+
+backend-dev: env
+	cd backend && uv run fastapi dev app/main.py --host 127.0.0.1 --port 8000
+
+backend-test:
+	cd backend && uv run pytest
+
+backend-check:
+	cd backend && uv run ruff check . && uv run mypy app && uv run pytest
+
+migrate: env
+	cd backend && uv run alembic upgrade head
+
+market-backfill: env
+	cd backend && uv run python -m app.market_data.cli backfill --timeframe $(TIMEFRAME)
+
+market-backfill-all: env
+	cd backend && uv run python -m app.market_data.cli backfill --all
+
+market-sync: env
+	cd backend && uv run python -m app.market_data.cli incremental --timeframe $(TIMEFRAME)
+
+market-sync-all: env
+	cd backend && uv run python -m app.market_data.cli incremental --all
+
+market-repair: env
+	cd backend && uv run python -m app.market_data.cli repair --timeframe $(TIMEFRAME)
+
+market-repair-all: env
+	cd backend && uv run python -m app.market_data.cli repair --all
+
+frontend-install:
+	cd frontend && pnpm install
+
+frontend-ui-init:
+	cd frontend && pnpm dlx shadcn@latest init
+
+frontend-dev: env
+	cd frontend && pnpm dev
+
+frontend-check:
+	cd frontend && pnpm lint && pnpm typecheck && pnpm build
+
+check: backend-check frontend-check

@@ -1,0 +1,46 @@
+# Journal des décisions
+
+Ce fichier résume les décisions. Les choix architecturaux majeurs disposent aussi d'un ADR.
+
+| ID | Décision | Statut |
+|---|---|---|
+| D-001 | Repartir de zéro plutôt que migrer l'ancien scanner_crypto_v4 | Acceptée |
+| D-002 | Projet analytique uniquement | Acceptée |
+| D-003 | Conserver l'étude de la trajectoire future après événement/contexte/séquence | Acceptée |
+| D-004 | Bannir stratégie, backtest, scanner et ML du scope actuel | Acceptée |
+| D-005 | Backend FastAPI | Acceptée |
+| D-006 | Frontend Next.js + TypeScript | Acceptée |
+| D-007 | Source V1 Binance Spot BTCUSDC | Acceptée |
+| D-008 | UTC comme temps canonique | Acceptée |
+| D-009 | PostgreSQL comme stockage canonique V1 | Acceptée |
+| D-010 | Les événements persistés reposent sur bougies closes | Acceptée |
+| D-011 | Marker = projection UI, pas primitive métier canonique | Acceptée |
+| D-012 | Les patterns conservent leurs transitions d'état causales | Acceptée |
+| D-013 | Les horizons forward sont exprimés prioritairement en nombre de bougies | Acceptée |
+| D-014 | L'ordre intrabougie n'est jamais inventé si high et low touchent deux seuils | Acceptée |
+| D-015 | TradingView Lightweight Charts™ comme bibliothèque de chart V1 | Acceptée |
+| D-016 | Liste finale des timeframes V1 | Ouverte |
+| D-017 | Liste finale des indicateurs V1 | Ouverte |
+| D-018 | Liste finale des patterns V1 | Ouverte |
+| D-019 | Chaque timeframe V1 est récupéré directement depuis Binance, sans resampling canonique | Acceptée |
+| D-020 | pnpm est l’unique gestionnaire de paquets frontend | Acceptée |
+| D-021 | shadcn/ui est le système de composants UI V1 | Acceptée |
+| D-022 | Tous les timeframes natifs Binance sont supportés, activation via `BTC_TIMEFRAMES` | Acceptée |
+| D-023 | Defaults P2 : `1m,5m,15m,1h,4h,1d` | Acceptée |
+| D-024 | Endpoint market-data public Binance Vision par défaut | Acceptée |
+| D-025 | Backfill long via CLI ; HTTP sync réservé à l’orchestration locale explicite | Acceptée |
+
+## Politique
+
+Une décision `Acceptée` peut évoluer, mais son remplacement doit être explicite et daté. Ne jamais modifier rétroactivement le sens d'une décision sans trace.
+
+## Mise à jour du 2026-09-04
+
+- `BTCUSDC` est confirmé comme unique instrument V1.
+- `D-015` est fermé avec TradingView Lightweight Charts™ ; voir `ADR-0007`.
+- Le bootstrap P1 crée l'infrastructure uniquement ; aucune logique d'indicateur/event/pattern n'est incluse.
+- `D-020` et `D-021` ferment les choix de tooling/UI frontend ; voir `ADR-0008`.
+
+- P2 implémente `candles` et `market_data_coverage`; voir `ADR-0009`.
+- Le backend supporte tous les intervalles Binance natifs, avec une liste activée configurable.
+- Les defaults P2 sont `1m,5m,15m,1h,4h,1d`.
