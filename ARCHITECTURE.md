@@ -316,3 +316,32 @@ Les calculs d'indicateurs sont streaming et causaux : l'algorithme parcourt les 
 `indicator_snapshots` conserve un document de valeurs versionné par bougie. `technical_events` conserve les occurrences ponctuelles avec payload minimal et provenance. Une bougie `synthetic_proxy` peut alimenter la continuité analytique mais sa provenance reste propagée dans le snapshot et dans l'event.
 
 P4.v1 utilise volontairement un rebuild complet par timeframe afin de privilégier la déterminisme avant optimisation. Les timeframes très lourds, notamment `1m`, doivent être benchmarkés avant généralisation ; un checkpoint incrémental exact sera ajouté si les mesures le justifient.
+
+## P4.3 — Indicator UI registry-driven
+
+P4.3 ne modifie pas le moteur analytique. Il expose davantage de séries P4.v1 dans le frontend en séparant explicitement deux sources de configuration :
+
+```text
+FastAPI registries
+  ├─ label / family / description / event metadata
+  └─ source canonique métier
+
+frontend indicator-ui.ts
+  ├─ couleur
+  ├─ pane TradingView
+  ├─ line vs histogram
+  ├─ visibilité par défaut
+  └─ dépendances visuelles des markers
+```
+
+Le frontend ne duplique donc pas les définitions métier des indicateurs. La seule configuration locale est celle nécessaire au rendu.
+
+Les séries de prix (SMA, EMA, Bollinger, VWAP, Donchian, rolling levels) restent dans le pane principal. Les oscillateurs/mesures ont des panes créés à la demande. Le volume brut devient lui aussi un pane activable plutôt qu'un overlay obligatoire.
+
+Lorsqu'une sélection change, `TradingViewChart` peut être reconstruit mais doit :
+
+1. réinjecter immédiatement chandeliers, séries et markers ;
+2. conserver la plage visible précédente ;
+3. ne jamais demander un recalcul backend.
+
+Les markers sont filtrés localement selon une table de dépendances visuelles. Exemple : un cross EMA20/50 n'est proposé que lorsque `ema_20` et `ema_50` sont visibles ; un event DMI requiert `plus_di_14` et `minus_di_14`.

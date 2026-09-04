@@ -11,17 +11,28 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
-import {
-  TradingViewChart,
-  type ChartDisplayOptions,
-} from "@/components/market/TradingViewChart";
+import { TradingViewChart } from "@/components/market/TradingViewChart";
 import {
   fetchAnalysisStatus,
+  fetchEventRegistry,
   fetchEvents,
+  fetchIndicatorRegistry,
   fetchIndicators,
 } from "@/lib/analysis/api";
+import {
+  CONTROL_GROUPS,
+  DEFAULT_ENABLED_SERIES,
+  EVENT_REQUIREMENTS,
+  FALLBACK_LABELS,
+  INDICATOR_UI,
+  METRIC_GROUPS,
+  eventIsAvailable,
+  type IndicatorControlGroup,
+} from "@/lib/analysis/indicator-ui";
 import type {
   AnalysisStatus,
+  EventDefinition,
+  IndicatorDefinition,
   IndicatorSnapshot,
   TechnicalEvent,
 } from "@/lib/analysis/types";
@@ -32,17 +43,6 @@ import type { MarketCandle, MarketCoverage } from "@/lib/market/types";
 
 const INITIAL_BARS = 1200;
 const HISTORY_BATCH = 1200;
-
-const INITIAL_DISPLAY: ChartDisplayOptions = {
-  ema20: true,
-  ema50: true,
-  ema200: true,
-  bollinger: false,
-  donchian: false,
-  rsi: false,
-  macd: false,
-  events: true,
-};
 
 type MarketWindow = {
   candles: MarketCandle[];
@@ -116,14 +116,26 @@ function formatDate(value: string | null | undefined): string {
   }).format(new Date(value));
 }
 
+function seriesForGroup(group: IndicatorControlGroup) {
+  return INDICATOR_UI.filter((item) => item.group === group);
+}
+
 export function MarketWorkspace() {
   const [coverages, setCoverages] = useState<MarketCoverage[]>([]);
   const [timeframe, setTimeframe] = useState<string | null>(null);
   const [candles, setCandles] = useState<MarketCandle[]>([]);
   const [indicators, setIndicators] = useState<IndicatorSnapshot[]>([]);
   const [events, setEvents] = useState<TechnicalEvent[]>([]);
+  const [indicatorRegistry, setIndicatorRegistry] = useState<IndicatorDefinition[]>([]);
+  const [eventRegistry, setEventRegistry] = useState<EventDefinition[]>([]);
   const [analysisStatus, setAnalysisStatus] = useState<AnalysisStatus | null>(null);
-  const [display, setDisplay] = useState<ChartDisplayOptions>(INITIAL_DISPLAY);
+  const [enabledSeries, setEnabledSeries] = useState<Set<string>>(
+    () => new Set(DEFAULT_ENABLED_SERIES),
+  );
+  const [showEvents, setShowEvents] = useState(true);
+  const [enabledMarkerTypes, setEnabledMarkerTypes] = useState<Set<string>>(
+    () => new Set(Object.keys(EVENT_REQUIREMENTS)),
+  );
   const [hoveredCandle, setHoveredCandle] = useState<MarketCandle | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -135,6 +147,11 @@ export function MarketWorkspace() {
     [coverages, timeframe],
   );
 
+  const indicatorDefinitionByKey = useMemo(
+    () => new Map(indicatorRegistry.map((item) => [item.key, item])),
+    [indicatorRegistry],
+  );
+
   const indicatorByTime = useMemo(
     () => new Map(indicators.map((item) => [item.open_time, item])),
     [indicators],
@@ -143,13 +160,48 @@ export function MarketWorkspace() {
   const displayIndicators = displayCandle
     ? (indicatorByTime.get(displayCandle.open_time) ?? null)
     : null;
+
+  const availableMarkerDefinitions = useMemo(
+    () => eventRegistry.filter((event) => eventIsAvailable(event.event_type, enabledSeries)),
+    [enabledSeries, eventRegistry],
+  );
+
+  const visibleMarkerTypes = useMemo(
+    () =>
+      new Set(
+        availableMarkerDefinitions
+          .filter((event) => enabledMarkerTypes.has(event.event_type))
+          .map((event) => event.event_type),
+      ),
+    [availableMarkerDefinitions, enabledMarkerTypes],
+  );
+
+  const visibleEvents = useMemo(
+    () =>
+      showEvents
+        ? events.filter((event) => visibleMarkerTypes.has(event.event_type))
+        : [],
+    [events, showEvents, visibleMarkerTypes],
+  );
+
   const displayEvents = useMemo(
     () =>
       displayCandle
-        ? events.filter((event) => event.open_time === displayCandle.open_time)
+        ? visibleEvents.filter((event) => event.open_time === displayCandle.open_time)
         : [],
-    [displayCandle, events],
+    [displayCandle, visibleEvents],
   );
+
+  const markerFamilies = useMemo(() => {
+    const families = new Map<string, EventDefinition[]>();
+    for (const event of availableMarkerDefinitions) {
+      const current = families.get(event.family) ?? [];
+      current.push(event);
+      families.set(event.family, current);
+    }
+    return [...families.entries()];
+  }, [availableMarkerDefinitions]);
+
   const loadedSynthetic = useMemo(
     () => candles.filter((candle) => candle.provenance === "synthetic_proxy").length,
     [candles],
@@ -206,7 +258,11 @@ export function MarketWorkspace() {
 
     async function initialize() {
       try {
-        const nextCoverages = await fetchMarketCoverage();
+        const [nextCoverages, nextIndicatorRegistry, nextEventRegistry] = await Promise.all([
+          fetchMarketCoverage(),
+          fetchIndicatorRegistry(),
+          fetchEventRegistry(),
+        ]);
         const nextCoverage = preferredCoverage(nextCoverages);
         const nextTimeframe = nextCoverage?.timeframe ?? null;
         const [window, status] = nextTimeframe
@@ -218,6 +274,8 @@ export function MarketWorkspace() {
 
         if (cancelled || requestId !== requestIdRef.current) return;
         setCoverages(nextCoverages);
+        setIndicatorRegistry(nextIndicatorRegistry);
+        setEventRegistry(nextEventRegistry);
         setTimeframe(nextTimeframe);
         setCandles(window.candles);
         setIndicators(window.indicators);
@@ -313,7 +371,11 @@ export function MarketWorkspace() {
     setHoveredCandle(null);
 
     try {
-      const nextCoverages = await fetchMarketCoverage();
+      const [nextCoverages, nextIndicatorRegistry, nextEventRegistry] = await Promise.all([
+        fetchMarketCoverage(),
+        fetchIndicatorRegistry(),
+        fetchEventRegistry(),
+      ]);
       const nextTimeframe =
         timeframe && nextCoverages.some((item) => item.timeframe === timeframe)
           ? timeframe
@@ -329,6 +391,8 @@ export function MarketWorkspace() {
 
       if (requestId !== requestIdRef.current) return;
       setCoverages(nextCoverages);
+      setIndicatorRegistry(nextIndicatorRegistry);
+      setEventRegistry(nextEventRegistry);
       setTimeframe(nextTimeframe);
       setCandles(window.candles);
       setIndicators(window.indicators);
@@ -342,9 +406,56 @@ export function MarketWorkspace() {
     }
   }, [fetchInitialWindow, timeframe]);
 
-  const toggleDisplay = useCallback((key: keyof ChartDisplayOptions) => {
-    setDisplay((current) => ({ ...current, [key]: !current[key] }));
+  const toggleSeries = useCallback((key: string) => {
+    setEnabledSeries((current) => {
+      const next = new Set(current);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
   }, []);
+
+  const setGroupSeries = useCallback((group: IndicatorControlGroup, enabled: boolean) => {
+    setEnabledSeries((current) => {
+      const next = new Set(current);
+      for (const config of seriesForGroup(group)) {
+        if (enabled) next.add(config.key);
+        else next.delete(config.key);
+      }
+      return next;
+    });
+  }, []);
+
+  const resetDisplay = useCallback(() => {
+    setEnabledSeries(new Set(DEFAULT_ENABLED_SERIES));
+  }, []);
+
+  const hideAllIndicators = useCallback(() => {
+    setEnabledSeries(new Set());
+  }, []);
+
+  const toggleMarker = useCallback((eventType: string) => {
+    setEnabledMarkerTypes((current) => {
+      const next = new Set(current);
+      if (next.has(eventType)) next.delete(eventType);
+      else next.add(eventType);
+      return next;
+    });
+  }, []);
+
+  const setAvailableMarkers = useCallback(
+    (enabled: boolean) => {
+      setEnabledMarkerTypes((current) => {
+        const next = new Set(current);
+        for (const event of availableMarkerDefinitions) {
+          if (enabled) next.add(event.event_type);
+          else next.delete(event.event_type);
+        }
+        return next;
+      });
+    },
+    [availableMarkerDefinitions],
+  );
 
   const hasOlder = Boolean(
     coverage?.first_open_time &&
@@ -354,7 +465,7 @@ export function MarketWorkspace() {
 
   return (
     <main className="min-h-screen bg-background text-foreground">
-      <div className="mx-auto flex w-full max-w-[1700px] flex-col gap-6 p-4 md:p-6">
+      <div className="mx-auto flex w-full max-w-[1800px] flex-col gap-6 p-4 md:p-6">
         <header className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
           <div>
             <p className="text-sm text-muted-foreground">Market analytics</p>
@@ -384,7 +495,7 @@ export function MarketWorkspace() {
               <div>
                 <CardTitle>Prix BTCUSDC</CardTitle>
                 <CardDescription>
-                  TradingView Lightweight Charts™ · indicateurs et événements calculés par FastAPI
+                  TradingView Lightweight Charts™ · registries FastAPI · contrôles P4.3
                 </CardDescription>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -428,17 +539,126 @@ export function MarketWorkspace() {
               </div>
             ) : null}
 
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="mr-1 text-xs font-medium text-muted-foreground">Affichage</span>
-              <Toggle label="EMA20" active={display.ema20} onClick={() => toggleDisplay("ema20")} />
-              <Toggle label="EMA50" active={display.ema50} onClick={() => toggleDisplay("ema50")} />
-              <Toggle label="EMA200" active={display.ema200} onClick={() => toggleDisplay("ema200")} />
-              <Toggle label="Bollinger" active={display.bollinger} onClick={() => toggleDisplay("bollinger")} />
-              <Toggle label="Donchian" active={display.donchian} onClick={() => toggleDisplay("donchian")} />
-              <Toggle label="RSI" active={display.rsi} onClick={() => toggleDisplay("rsi")} />
-              <Toggle label="MACD" active={display.macd} onClick={() => toggleDisplay("macd")} />
-              <Toggle label="Markers" active={display.events} onClick={() => toggleDisplay("events")} />
+            <div className="rounded-lg border bg-muted/10 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium">Indicateurs affichés</p>
+                  <p className="text-xs text-muted-foreground">
+                    Chaque série peut être activée individuellement. Les panes se créent seulement si nécessaire.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button type="button" size="sm" variant="outline" onClick={resetDisplay}>
+                    Vue par défaut
+                  </Button>
+                  <Button type="button" size="sm" variant="outline" onClick={hideAllIndicators}>
+                    Tout masquer
+                  </Button>
+                  <Toggle label="Markers" active={showEvents} onClick={() => setShowEvents((value) => !value)} />
+                </div>
+              </div>
+
+              <div className="mt-3 grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+                {CONTROL_GROUPS.map((group) => {
+                  const configs = seriesForGroup(group.id);
+                  const activeCount = configs.filter((config) => enabledSeries.has(config.key)).length;
+                  return (
+                    <details
+                      key={group.id}
+                      className="rounded-lg border bg-background/50 p-3"
+                    >
+                      <summary className="cursor-pointer select-none text-sm font-medium">
+                        {group.label} <span className="text-xs text-muted-foreground">({activeCount}/{configs.length})</span>
+                      </summary>
+                      <p className="mt-1 text-xs text-muted-foreground">{group.description}</p>
+                      <div className="mt-3 flex flex-wrap gap-2">
+                        {configs.map((config) => {
+                          const definition = indicatorDefinitionByKey.get(config.key);
+                          const label = definition?.label ?? FALLBACK_LABELS[config.key] ?? config.key;
+                          return (
+                            <Toggle
+                              key={config.key}
+                              label={label}
+                              active={enabledSeries.has(config.key)}
+                              title={definition?.description}
+                              onClick={() => toggleSeries(config.key)}
+                            />
+                          );
+                        })}
+                      </div>
+                      <div className="mt-3 flex gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setGroupSeries(group.id, true)}
+                        >
+                          Tous
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setGroupSeries(group.id, false)}
+                        >
+                          Aucun
+                        </Button>
+                      </div>
+                    </details>
+                  );
+                })}
+              </div>
             </div>
+
+            {showEvents ? (
+              <div className="space-y-3 rounded-lg border bg-muted/10 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-sm font-medium">Markers contextuels</p>
+                    <p className="text-xs text-muted-foreground">
+                      Un type d&apos;événement est proposé uniquement lorsque les séries nécessaires à son interprétation sont affichées.
+                    </p>
+                  </div>
+                  {availableMarkerDefinitions.length > 0 ? (
+                    <div className="flex gap-2">
+                      <Button type="button" size="sm" variant="outline" onClick={() => setAvailableMarkers(true)}>
+                        Tous
+                      </Button>
+                      <Button type="button" size="sm" variant="outline" onClick={() => setAvailableMarkers(false)}>
+                        Aucun
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
+
+                {markerFamilies.length > 0 ? (
+                  <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+                    {markerFamilies.map(([family, definitions]) => (
+                      <div key={family} className="rounded-md border bg-background/40 p-3">
+                        <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                          {family}
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {definitions.map((definition) => (
+                            <Toggle
+                              key={definition.event_type}
+                              label={definition.marker_text}
+                              title={definition.label}
+                              active={enabledMarkerTypes.has(definition.event_type)}
+                              onClick={() => toggleMarker(definition.event_type)}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    Active une série ayant des événements associés (EMA, RSI, MACD, ROC, ADX/DMI, Bollinger, Donchian, volume ou MFI).
+                  </p>
+                )}
+              </div>
+            ) : null}
 
             {loading ? (
               <div className="flex h-[620px] items-center justify-center rounded-lg border bg-muted/20 text-sm text-muted-foreground">
@@ -458,20 +678,28 @@ export function MarketWorkspace() {
                   timeframe={timeframe ?? ""}
                   candles={candles}
                   indicators={indicators}
-                  events={events}
-                  display={display}
+                  events={visibleEvents}
+                  enabledSeries={enabledSeries}
+                  showEvents={showEvents}
                   onHoverCandle={setHoveredCandle}
                 />
 
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8">
-                  <IndicatorMetric label="RSI 14" value={displayIndicators?.values.rsi_14} />
-                  <IndicatorMetric label="ADX 14" value={displayIndicators?.values.adx_14} />
-                  <IndicatorMetric label="ATR %" value={displayIndicators?.values.atr_pct_14} />
-                  <IndicatorMetric label="Vol ratio" value={displayIndicators?.values.volume_ratio_20} />
-                  <IndicatorMetric label="MFI 14" value={displayIndicators?.values.mfi_14} />
-                  <IndicatorMetric label="CMF 20" value={displayIndicators?.values.cmf_20} digits={3} />
-                  <IndicatorMetric label="BB width %" value={displayIndicators?.values.bb_width_pct_20_2} />
-                  <IndicatorMetric label="EMA200 dist %" value={displayIndicators?.values.ema_200_distance_pct} />
+                <div className="grid gap-3 xl:grid-cols-3">
+                  {METRIC_GROUPS.map((group) => (
+                    <div key={group.label} className="rounded-lg border bg-muted/10 p-3">
+                      <p className="mb-3 text-xs font-medium text-muted-foreground">{group.label}</p>
+                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-2 2xl:grid-cols-3">
+                        {group.metrics.map((metric) => (
+                          <IndicatorMetric
+                            key={metric.key}
+                            label={metric.label}
+                            value={displayIndicators?.values[metric.key]}
+                            digits={metric.digits}
+                          />
+                        ))}
+                      </div>
+                    </div>
+                  ))}
                 </div>
 
                 <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
@@ -521,9 +749,13 @@ export function MarketWorkspace() {
                   <span>·</span>
                   <span>{indicators.length.toLocaleString("fr-FR")} snapshots chargés</span>
                   <span>·</span>
-                  <span>{events.length.toLocaleString("fr-FR")} events dans la fenêtre</span>
+                  <span>{enabledSeries.size.toLocaleString("fr-FR")} séries actives</span>
+                  <span>·</span>
+                  <span>{visibleEvents.length.toLocaleString("fr-FR")} markers affichés / {events.length.toLocaleString("fr-FR")} events</span>
                   <span>·</span>
                   <span>{loadedSynthetic.toLocaleString("fr-FR")} proxy</span>
+                  <span>·</span>
+                  <span>{indicatorRegistry.length.toLocaleString("fr-FR")} définitions registry</span>
                 </div>
               </>
             )}
@@ -534,9 +766,25 @@ export function MarketWorkspace() {
   );
 }
 
-function Toggle({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
+function Toggle({
+  label,
+  active,
+  onClick,
+  title,
+}: {
+  label: string;
+  active: boolean;
+  onClick: () => void;
+  title?: string;
+}) {
   return (
-    <Button type="button" size="sm" variant={active ? "default" : "outline"} onClick={onClick}>
+    <Button
+      type="button"
+      size="sm"
+      variant={active ? "default" : "outline"}
+      onClick={onClick}
+      title={title}
+    >
       {label}
     </Button>
   );
@@ -561,18 +809,18 @@ function IndicatorMetric({
   digits?: number;
 }) {
   return (
-    <div className="rounded-lg border bg-muted/10 px-3 py-2 text-sm">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="mt-1 font-medium tabular-nums">{formatNumber(value, digits)}</p>
+    <div className="rounded-md border bg-background/50 p-2">
+      <p className="text-[11px] text-muted-foreground">{label}</p>
+      <p className="mt-1 text-sm font-medium tabular-nums">{formatNumber(value, digits)}</p>
     </div>
   );
 }
 
 function Metric({ label, value }: { label: string; value: string }) {
   return (
-    <span className="inline-flex gap-1.5 tabular-nums">
-      <span className="text-muted-foreground">{label}</span>
-      <span className="font-medium">{value}</span>
+    <span>
+      <span className="mr-1 text-xs text-muted-foreground">{label}</span>
+      <span className="font-medium tabular-nums">{value}</span>
     </span>
   );
 }

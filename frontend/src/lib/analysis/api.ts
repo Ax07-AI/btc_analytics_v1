@@ -1,6 +1,8 @@
 import { appConfig } from "@/lib/config";
 import type {
   AnalysisStatus,
+  EventDefinition,
+  IndicatorDefinition,
   IndicatorSnapshot,
   TechnicalEvent,
 } from "@/lib/analysis/types";
@@ -15,6 +17,14 @@ async function getJson<T>(path: string): Promise<T> {
     throw new Error(body || `Analysis API request failed with status ${response.status}`);
   }
   return (await response.json()) as T;
+}
+
+export async function fetchIndicatorRegistry(): Promise<IndicatorDefinition[]> {
+  return getJson<IndicatorDefinition[]>("/analysis/indicators/registry");
+}
+
+export async function fetchEventRegistry(): Promise<EventDefinition[]> {
+  return getJson<EventDefinition[]>("/analysis/events/registry");
 }
 
 export async function fetchAnalysisStatus(timeframe: string): Promise<AnalysisStatus> {

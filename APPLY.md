@@ -1,19 +1,23 @@
-# P4.1 — Validation fix
+# P4.4 — Frontend validation fix
 
-Ce patch corrige uniquement les erreurs de validation rencontrées après P4 :
+Ce mini-patch corrige uniquement les erreurs ESLint remontées après P4.3.
 
-- ordre des imports Ruff dans `analysis.py`, `events/models.py`, `indicators/models.py`, `indicators/service.py` ;
-- typage explicite de l’API `createSeriesMarkers` TradingView dans `TradingViewChart.tsx`.
+## Fichiers remplacés
 
-## Application
+- `frontend/src/components/market/MarketWorkspace.tsx`
+- `frontend/src/components/market/TradingViewChart.tsx`
 
-Extraire le contenu du ZIP à la racine du dépôt en acceptant le remplacement des fichiers.
+## Correctifs
 
-Puis exécuter :
+- échappe l'apostrophe JSX signalée par `react/no-unescaped-entities` ;
+- supprime l'import `RAW_VOLUME_KEY` inutilisé ;
+- déplace la mise à jour de `dataRef.current` hors du render vers un `useEffect`, conformément à React 19 ;
+- conserve la réhydratation immédiate du chart et la restauration de la plage visible.
+
+## Validation locale
+
+Depuis la racine du dépôt :
 
 ```powershell
-make backend-check
 make frontend-check
 ```
-
-Aucune migration supplémentaire n’est nécessaire.

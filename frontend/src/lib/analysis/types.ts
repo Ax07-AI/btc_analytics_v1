@@ -1,3 +1,22 @@
+export type IndicatorDefinition = {
+  key: string;
+  label: string;
+  family: string;
+  display: string;
+  description: string;
+  default_visible: boolean;
+};
+
+export type EventDefinition = {
+  event_type: string;
+  label: string;
+  family: string;
+  direction: "up" | "down" | "neutral";
+  marker_position: "aboveBar" | "belowBar" | "inBar";
+  marker_shape: "arrowUp" | "arrowDown" | "circle" | "square";
+  marker_text: string;
+};
+
 export type IndicatorSnapshot = {
   source: string;
   symbol: string;

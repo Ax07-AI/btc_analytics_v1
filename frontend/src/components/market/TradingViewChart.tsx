@@ -18,38 +18,42 @@ import {
   type Time,
   type UTCTimestamp,
 } from "lightweight-charts";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 
+import {
+  INDICATOR_UI,
+  INDICATOR_UI_BY_KEY,
+  PANE_ORDER,
+} from "@/lib/analysis/indicator-ui";
 import type { IndicatorSnapshot, TechnicalEvent } from "@/lib/analysis/types";
 import type { MarketCandle } from "@/lib/market/types";
-
-export type ChartDisplayOptions = {
-  ema20: boolean;
-  ema50: boolean;
-  ema200: boolean;
-  bollinger: boolean;
-  donchian: boolean;
-  rsi: boolean;
-  macd: boolean;
-  events: boolean;
-};
 
 type TradingViewChartProps = {
   candles: MarketCandle[];
   indicators: IndicatorSnapshot[];
   events: TechnicalEvent[];
   timeframe: string;
-  display: ChartDisplayOptions;
+  enabledSeries: ReadonlySet<string>;
+  showEvents: boolean;
   onHoverCandle?: (candle: MarketCandle | null) => void;
 };
 
 type ChartBundle = {
   chart: IChartApi;
   candleSeries: ISeriesApi<"Candlestick">;
-  volumeSeries: ISeriesApi<"Histogram">;
-  lines: Map<string, ISeriesApi<"Line">>;
+  lineSeries: Map<string, ISeriesApi<"Line">>;
+  histogramSeries: Map<string, ISeriesApi<"Histogram">>;
+  rawVolumeSeries: ISeriesApi<"Histogram"> | null;
   markerApi: ISeriesMarkersPluginApi<Time> | null;
 };
+
+type ChartDataRef = {
+  candles: MarketCandle[];
+  indicators: IndicatorSnapshot[];
+  events: TechnicalEvent[];
+};
+
+type VisibleRange = ReturnType<ReturnType<IChartApi["timeScale"]>["getVisibleRange"]>;
 
 function toTimestamp(value: string): UTCTimestamp {
   return Math.floor(Date.parse(value) / 1000) as UTCTimestamp;
@@ -67,10 +71,118 @@ function lineData(
   });
 }
 
+function histogramData(
+  snapshots: IndicatorSnapshot[],
+  key: string,
+  positiveColor: string,
+  negativeColor: string,
+): HistogramData<UTCTimestamp>[] {
+  return snapshots.flatMap((snapshot) => {
+    const value = snapshot.values[key];
+    if (value == null) return [];
+    return [
+      {
+        time: toTimestamp(snapshot.open_time),
+        value,
+        color: value >= 0 ? positiveColor : negativeColor,
+      } satisfies HistogramData<UTCTimestamp>,
+    ];
+  });
+}
+
+function volumeData(candles: MarketCandle[]): HistogramData<UTCTimestamp>[] {
+  return candles.map((candle) => ({
+    time: toTimestamp(candle.open_time),
+    value: Number(candle.volume),
+    color:
+      Number(candle.close) >= Number(candle.open)
+        ? "rgba(34, 197, 94, 0.35)"
+        : "rgba(239, 68, 68, 0.35)",
+  }));
+}
+
 function markerColor(direction: TechnicalEvent["direction"]): string {
   if (direction === "up") return "#22c55e";
   if (direction === "down") return "#ef4444";
   return "#eab308";
+}
+
+function paneReferences(pane: string): readonly { price: number; title: string }[] {
+  if (pane === "rsi") return [{ price: 30, title: "30" }, { price: 50, title: "50" }, { price: 70, title: "70" }];
+  if (pane === "stoch-rsi") return [{ price: 20, title: "20" }, { price: 80, title: "80" }];
+  if (pane === "roc" || pane === "macd" || pane === "cmf") return [{ price: 0, title: "0" }];
+  if (pane === "adx") return [{ price: 25, title: "25" }];
+  if (pane === "mfi") return [{ price: 20, title: "20" }, { price: 80, title: "80" }];
+  if (pane === "volume-ratio") return [{ price: 1, title: "1×" }, { price: 1.5, title: "1.5×" }];
+  return [];
+}
+
+function addReferences(series: ISeriesApi<"Line"> | ISeriesApi<"Histogram">, pane: string) {
+  for (const reference of paneReferences(pane)) {
+    series.createPriceLine({
+      price: reference.price,
+      color: "rgba(161, 161, 170, 0.38)",
+      lineWidth: 1,
+      axisLabelVisible: true,
+      title: reference.title,
+    });
+  }
+}
+
+function hydrateBundle(
+  bundle: ChartBundle,
+  data: ChartDataRef,
+  preferredVisibleRange: VisibleRange = null,
+) {
+  const candleData: CandlestickData<UTCTimestamp>[] = data.candles.map((candle) => ({
+    time: toTimestamp(candle.open_time),
+    open: Number(candle.open),
+    high: Number(candle.high),
+    low: Number(candle.low),
+    close: Number(candle.close),
+  }));
+
+  const timeScale = bundle.chart.timeScale();
+  const previousVisibleRange = preferredVisibleRange ?? timeScale.getVisibleRange();
+
+  bundle.candleSeries.setData(candleData);
+  bundle.rawVolumeSeries?.setData(volumeData(data.candles));
+
+  for (const [key, series] of bundle.lineSeries) {
+    series.setData(lineData(data.indicators, key));
+  }
+
+  for (const [key, series] of bundle.histogramSeries) {
+    const config = INDICATOR_UI_BY_KEY.get(key);
+    series.setData(
+      histogramData(
+        data.indicators,
+        key,
+        config?.histogramPositiveColor ?? "rgba(34, 197, 94, 0.55)",
+        config?.histogramNegativeColor ?? "rgba(239, 68, 68, 0.55)",
+      ),
+    );
+  }
+
+  if (bundle.markerApi) {
+    const markers: SeriesMarker<Time>[] = data.events.map((event) => ({
+      time: toTimestamp(event.open_time),
+      position: event.marker_position,
+      shape: event.marker_shape,
+      color: markerColor(event.direction),
+      text: event.marker_text,
+    }));
+    bundle.markerApi.setMarkers(markers);
+  }
+
+  const panes = bundle.chart.panes();
+  for (let index = 1; index < panes.length; index += 1) {
+    panes[index]?.setHeight(145);
+  }
+
+  if (data.candles.length === 0) return;
+  if (previousVisibleRange) timeScale.setVisibleRange(previousVisibleRange);
+  else timeScale.fitContent();
 }
 
 export function TradingViewChart({
@@ -78,14 +190,36 @@ export function TradingViewChart({
   indicators,
   events,
   timeframe,
-  display,
+  enabledSeries,
+  showEvents,
   onHoverCandle,
 }: TradingViewChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const bundleRef = useRef<ChartBundle | null>(null);
-  const fittedRef = useRef(false);
   const hoverCallbackRef = useRef(onHoverCandle);
   const candleByTimestampRef = useRef(new Map<UTCTimestamp, MarketCandle>());
+  const dataRef = useRef<ChartDataRef>({ candles, indicators, events });
+  const visibleRangeRef = useRef<VisibleRange>(null);
+
+  const enabledSignature = useMemo(
+    () => [...enabledSeries].sort().join("|"),
+    [enabledSeries],
+  );
+
+  const activePaneNames = useMemo(() => {
+    const required = new Set<string>();
+    for (const key of enabledSeries) {
+      const config = INDICATOR_UI_BY_KEY.get(key);
+      if (config && config.pane !== "price") required.add(config.pane);
+    }
+    return PANE_ORDER.filter((pane) => required.has(pane));
+  }, [enabledSeries]);
+
+  const chartHeight = Math.max(760, 560 + activePaneNames.length * 150);
+
+  useEffect(() => {
+    dataRef.current = { candles, indicators, events };
+  }, [candles, indicators, events]);
 
   useEffect(() => {
     hoverCallbackRef.current = onHoverCandle;
@@ -102,7 +236,7 @@ export function TradingViewChart({
 
     const chart = createChart(containerRef.current, {
       autoSize: true,
-      height: 760,
+      height: chartHeight,
       layout: {
         background: { type: ColorType.Solid, color: "#09090b" },
         textColor: "#a1a1aa",
@@ -140,89 +274,65 @@ export function TradingViewChart({
       lastValueVisible: true,
     });
 
-    const volumeSeries = chart.addSeries(HistogramSeries, {
-      priceFormat: { type: "volume" },
-      priceScaleId: "",
-      lastValueVisible: false,
-      priceLineVisible: false,
-    });
-    volumeSeries.priceScale().applyOptions({
-      scaleMargins: { top: 0.82, bottom: 0 },
-    });
+    const paneIndex = new Map<string, number>(
+      activePaneNames.map((pane, index) => [pane, index + 1]),
+    );
+    const lineSeries = new Map<string, ISeriesApi<"Line">>();
+    const histogramSeries = new Map<string, ISeriesApi<"Histogram">>();
+    const referencedPanes = new Set<string>();
+    let rawVolumeSeries: ISeriesApi<"Histogram"> | null = null;
 
-    const lines = new Map<string, ISeriesApi<"Line">>();
-    const addPriceLine = (key: string, color: string, lineWidth: 1 | 2 = 1) => {
-      lines.set(
-        key,
-        chart.addSeries(LineSeries, {
-          color,
-          lineWidth,
-          priceLineVisible: false,
-          lastValueVisible: true,
-        }),
-      );
-    };
+    for (const config of INDICATOR_UI) {
+      if (!enabledSeries.has(config.key)) continue;
+      const targetPane = config.pane === "price" ? 0 : (paneIndex.get(config.pane) ?? 0);
 
-    if (display.ema20) addPriceLine("ema_20", "#38bdf8", 2);
-    if (display.ema50) addPriceLine("ema_50", "#a78bfa", 2);
-    if (display.ema200) addPriceLine("ema_200", "#f59e0b", 2);
-    if (display.bollinger) {
-      addPriceLine("bb_upper_20_2", "#71717a");
-      addPriceLine("bb_mid_20_2", "#52525b");
-      addPriceLine("bb_lower_20_2", "#71717a");
-    }
-    if (display.donchian) {
-      addPriceLine("donchian_upper_20", "#14b8a6");
-      addPriceLine("donchian_lower_20", "#14b8a6");
-    }
-
-    let nextPane = 1;
-    if (display.rsi) {
-      lines.set(
-        "rsi_14",
-        chart.addSeries(
-          LineSeries,
+      if (config.render === "raw-volume") {
+        rawVolumeSeries = chart.addSeries(
+          HistogramSeries,
           {
-            color: "#22d3ee",
-            lineWidth: 2,
+            priceFormat: { type: "volume" },
+            priceLineVisible: false,
+            lastValueVisible: false,
+          },
+          targetPane,
+        );
+        continue;
+      }
+
+      if (config.render === "histogram") {
+        const series = chart.addSeries(
+          HistogramSeries,
+          {
+            color: config.color,
             priceLineVisible: false,
             lastValueVisible: true,
           },
-          nextPane,
-        ),
-      );
-      nextPane += 1;
-    }
-    if (display.macd) {
-      lines.set(
-        "macd_12_26_9",
-        chart.addSeries(
-          LineSeries,
-          {
-            color: "#60a5fa",
-            lineWidth: 2,
-            priceLineVisible: false,
-            lastValueVisible: true,
-          },
-          nextPane,
-        ),
-      );
-      lines.set(
-        "macd_signal_12_26_9",
-        chart.addSeries(
-          LineSeries,
-          {
-            color: "#f97316",
-            lineWidth: 1,
-            priceLineVisible: false,
-            lastValueVisible: true,
-          },
-          nextPane,
-        ),
-      );
+          targetPane,
+        );
+        histogramSeries.set(config.key, series);
+        if (config.pane !== "price" && !referencedPanes.has(config.pane)) {
+          addReferences(series, config.pane);
+          referencedPanes.add(config.pane);
+        }
+        continue;
+      }
+
+      const lineOptions = {
+        color: config.color,
+        lineWidth: config.lineWidth ?? (1 as const),
+        priceLineVisible: false,
+        lastValueVisible: true,
+        ...(config.pane === "volume" ? { priceFormat: { type: "volume" as const } } : {}),
+      };
+      const series = chart.addSeries(LineSeries, lineOptions, targetPane);
+      lineSeries.set(config.key, series);
+      if (config.pane !== "price" && !referencedPanes.has(config.pane)) {
+        addReferences(series, config.pane);
+        referencedPanes.add(config.pane);
+      }
     }
 
-    const markerApi = display.events ? createSeriesMarkers(candleSeries, []) : null;
+    const markerApi = showEvents ? createSeriesMarkers(candleSeries, []) : null;
 
     chart.subscribeCrosshairMove((param) => {
       if (typeof param.time !== "number") {
@@ -234,83 +344,38 @@ export function TradingViewChart({
       );
     });
 
-    bundleRef.current = { chart, candleSeries, volumeSeries, lines, markerApi };
-    fittedRef.current = false;
+    const bundle: ChartBundle = {
+      chart,
+      candleSeries,
+      lineSeries,
+      histogramSeries,
+      rawVolumeSeries,
+      markerApi,
+    };
+    bundleRef.current = bundle;
+
+    // Important: hydrate immediately after chart reconfiguration. This prevents
+    // the empty/black chart that previously appeared after toggling indicators.
+    hydrateBundle(bundle, dataRef.current, visibleRangeRef.current);
 
     return () => {
+      visibleRangeRef.current = chart.timeScale().getVisibleRange();
       bundleRef.current = null;
       chart.remove();
     };
-  }, [
-    timeframe,
-    display.ema20,
-    display.ema50,
-    display.ema200,
-    display.bollinger,
-    display.donchian,
-    display.rsi,
-    display.macd,
-    display.events,
-  ]);
+  }, [activePaneNames, chartHeight, enabledSeries, enabledSignature, showEvents, timeframe]);
 
   useEffect(() => {
     const bundle = bundleRef.current;
     if (!bundle) return;
-
-    const candleData: CandlestickData<UTCTimestamp>[] = candles.map((candle) => ({
-      time: toTimestamp(candle.open_time),
-      open: Number(candle.open),
-      high: Number(candle.high),
-      low: Number(candle.low),
-      close: Number(candle.close),
-    }));
-
-    const volumeData: HistogramData<UTCTimestamp>[] = candles.map((candle) => ({
-      time: toTimestamp(candle.open_time),
-      value: Number(candle.volume),
-      color:
-        Number(candle.close) >= Number(candle.open)
-          ? "rgba(34, 197, 94, 0.35)"
-          : "rgba(239, 68, 68, 0.35)",
-    }));
-
-    const timeScale = bundle.chart.timeScale();
-    const previousVisibleRange = fittedRef.current ? timeScale.getVisibleRange() : null;
-
-    bundle.candleSeries.setData(candleData);
-    bundle.volumeSeries.setData(volumeData);
-    for (const [key, series] of bundle.lines) {
-      series.setData(lineData(indicators, key));
-    }
-
-    if (bundle.markerApi) {
-      const markers: SeriesMarker<Time>[] = events.map((event) => ({
-        time: toTimestamp(event.open_time),
-        position: event.marker_position,
-        shape: event.marker_shape,
-        color: markerColor(event.direction),
-        text: event.marker_text,
-      }));
-      bundle.markerApi.setMarkers(markers);
-    }
-
-    const panes = bundle.chart.panes();
-    for (let index = 1; index < panes.length; index += 1) {
-      panes[index]?.setHeight(150);
-    }
-
-    if (candles.length > 0 && !fittedRef.current) {
-      timeScale.fitContent();
-      fittedRef.current = true;
-    } else if (previousVisibleRange) {
-      timeScale.setVisibleRange(previousVisibleRange);
-    }
+    hydrateBundle(bundle, { candles, indicators, events });
   }, [candles, events, indicators]);
 
   return (
     <div
       ref={containerRef}
-      className="h-[760px] min-h-[520px] w-full"
+      className="min-h-[520px] w-full"
+      style={{ height: `${chartHeight}px` }}
       aria-label={`Graphique TradingView Lightweight Charts BTCUSDC ${timeframe}`}
     />
   );

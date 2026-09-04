@@ -24,9 +24,9 @@ Tag : `p3-market-ui`.
 
 ## P4 — Indicators & Events [~]
 
-**Objectif** : créer le socle analytique technique canonique.
+**Objectif** : créer puis exposer le socle analytique technique canonique.
 
-Livrables du lot :
+### P4A/P4B — backend [x]
 
 - registry d'indicateurs versionné ;
 - SMA/EMA, RSI/Stoch RSI/ROC/MACD, ATR/Bollinger, ADX/DMI, volume/OBV/MFI/CMF/VWAP, Donchian/rolling levels et dérivés ;
@@ -36,14 +36,30 @@ Livrables du lot :
 - crosses/seuils/breakouts descriptifs ;
 - persistance `technical_events` ;
 - API `/analysis/*` ;
-- overlays/panes/markers TradingView ;
 - tests de calcul, détection, service et API.
 
-**À valider avant tag** : migration, backend-check, frontend-check, rebuild `1d`, inspection visuelle.
+### P4.2 — markers / stabilité chart [x]
 
-**Limite mesurée ensuite** : benchmark avant rebuild massif `1m`; checkpoint incrémental exact à ajouter si nécessaire.
+- correction du chart noir après toggle ;
+- sélection individuelle des markers contextuels.
 
-Tag prévu : `p4-indicators-events`.
+### P4.3 — Indicator UI [~]
+
+- registries frontend synchronisés avec FastAPI ;
+- SMA/EMA individuelles ;
+- RSI, Stoch RSI, ROC, MACD ;
+- ATR ;
+- ADX / +DI / -DI ;
+- volume, Volume SMA, ratio, OBV, MFI, CMF, rolling VWAP ;
+- Bollinger, Donchian, rolling highs/lows ;
+- panes dynamiques ;
+- métriques dérivées sous le chart ;
+- markers ROC, ADX/DMI, volume et MFI ;
+- conservation du zoom/plage lors des toggles.
+
+**À valider avant tag P4 final** : `frontend-check` puis inspection visuelle sur `1d`.
+
+Tag prévu/final : `p4-indicators-events`.
 
 ## P5 — Chart Patterns
 

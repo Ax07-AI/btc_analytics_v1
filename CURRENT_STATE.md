@@ -5,8 +5,8 @@
 ## État global
 
 - **Phase actuelle** : `P4 — Indicators & Events`.
-- **Statut** : lot P4 implémenté ; validation locale requise sur `1d` avant tag.
-- **Dernier jalon validé** : `p3-market-ui`.
+- **Statut** : calculs P4.v1 implémentés ; P4.3 complète l'exposition frontend des indicateurs avant P5.
+- **Dernier jalon validé** : `p3-market-ui` ; le tag P4 doit être posé/déplacé après validation locale de P4.3.
 - **Instrument canonique** : Binance Spot `BTCUSDC`.
 - **Backend** : FastAPI + SQLAlchemy + Alembic.
 - **Frontend** : Next.js + TypeScript + pnpm + shadcn/ui Base UI + TradingView Lightweight Charts™.
@@ -36,9 +36,9 @@
 - shadcn/ui ;
 - tag : `p3-market-ui`.
 
-## P4 implémenté dans ce lot
+## P4 — Indicators & Events
 
-### Indicators P4.v1
+### Backend P4.v1
 
 Registry versionné avec :
 
@@ -62,31 +62,26 @@ Registry versionné avec :
 
 Les valeurs sont calculées uniquement sur bougies closes. Les warm-ups sont `null` et ne sont jamais remplis avec des données futures.
 
-### Events P4.v1
+Events P4.v1 : crosses EMA, prix/EMA200, RSI, MACD, ROC, ADX/DMI, Bollinger, Donchian, volume spike et MFI. Un event reste descriptif : aucune décision d'achat/vente.
 
-Registry versionné avec notamment :
+### UI P4.3
 
-- crosses EMA 9/20, 20/50, 50/200 ;
-- close/EMA200 ;
-- seuils RSI ;
-- MACD cross / histogram zero ;
-- ROC zero ;
-- ADX25 et DMI ;
-- breaks Bollinger ;
-- breaks Donchian20 ;
-- volume spike ;
-- seuils MFI.
+Le frontend lit les registries `/analysis/indicators/registry` et `/analysis/events/registry` afin de conserver les libellés/familles canoniques côté backend.
 
-Un event reste descriptif : aucune décision d'achat/vente.
+Contrôles disponibles :
 
-### UI P4
+- **Tendance** : SMA20/50/100/200, EMA9/20/50/100/200 ;
+- **Momentum** : RSI, Stoch RSI K/D, ROC, MACD/signal/histogramme ;
+- **Volatilité** : ATR, Bollinger upper/mid/lower ;
+- **Force** : ADX, +DI, -DI ;
+- **Volume** : volume brut, SMA20 volume, ratio volume, OBV, MFI, CMF, rolling VWAP20 ;
+- **Structure** : Donchian upper/lower, previous highs/lows 20/50/100.
 
-- EMA20/50/200 activées par défaut ;
-- toggles Bollinger / Donchian / RSI / MACD / markers ;
-- panes TradingView pour RSI et MACD ;
-- markers d'événements sur les chandeliers ;
-- cartes de valeurs RSI, ADX, ATR%, volume ratio, MFI, CMF, BB width et distance EMA200 ;
-- provenance des bougies/snapshots/events conservée.
+Les métriques dérivées restent inspectables sous le chart : ATR%, BB width/position, Donchian position, volume ratio, distances EMA, slopes EMA et distances au high/low.
+
+Les panes TradingView sont créés à la demande. Un changement de série réhydrate immédiatement le chart et restaure la plage visible afin d'éviter le bug d'écran noir et la perte de zoom.
+
+Les markers sont contextuels : un type d'event n'est proposé que si les séries nécessaires à son interprétation sont actives. P4.3 couvre désormais EMA, RSI, MACD, ROC, ADX/DMI, Bollinger, Donchian, volume et MFI.
 
 ## Migration attendue
 
@@ -94,26 +89,19 @@ Un event reste descriptif : aucune décision d'achat/vente.
 0005_indicators_events
 ```
 
-Elle ajoute :
-
-- `indicator_snapshots` ;
-- `technical_events`.
+P4.3 n'ajoute aucune migration.
 
 ## Validation locale requise
 
 ```text
-make backend-install
-make migrate
-make backend-check
 make frontend-check
-make analysis-build TIMEFRAME=1d
 ```
 
-Puis lancer backend + frontend et vérifier le chart `1d`.
+Puis lancer backend + frontend et vérifier les toggles, panes, markers et conservation du zoom sur un timeframe déjà calculé, idéalement `1d`.
 
 ## Limite consciente P4.v1
 
-Le calcul est actuellement un **rebuild déterministe complet par timeframe**. Ne pas lancer automatiquement plusieurs millions de bougies `1m` avant benchmark local de temps et de taille PostgreSQL. Le checkpoint/incrémental exact est la prochaine optimisation si les mesures l'exigent.
+Le calcul est actuellement un **rebuild déterministe complet par timeframe**. Ne pas lancer automatiquement plusieurs millions de bougies `1m` avant benchmark local de temps et de taille PostgreSQL. Le checkpoint/incrémental exact sera ajouté si les mesures l'exigent.
 
 ## Prochaine phase après validation
 
