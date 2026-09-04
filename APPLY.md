@@ -1,17 +1,19 @@
-# P2 lint/type-check fix
+# P4.1 — Validation fix
 
-Apply the contents of this patch at the repository root, preserving paths and replacing existing files.
+Ce patch corrige uniquement les erreurs de validation rencontrées après P4 :
 
-Then run:
+- ordre des imports Ruff dans `analysis.py`, `events/models.py`, `indicators/models.py`, `indicators/service.py` ;
+- typage explicite de l’API `createSeriesMarkers` TradingView dans `TradingViewChart.tsx`.
+
+## Application
+
+Extraire le contenu du ZIP à la racine du dépôt en acceptant le remplacement des fichiers.
+
+Puis exécuter :
 
 ```powershell
-make backend-test
 make backend-check
+make frontend-check
 ```
 
-Expected result:
-- pytest: 12 tests pass
-- Ruff: no B008 / UP043 / I001 errors from the files patched here
-- mypy runs after Ruff succeeds
-
-The patch also keeps `pythonpath = ["."]` in pytest configuration so `app` imports work on Windows.
+Aucune migration supplémentaire n’est nécessaire.

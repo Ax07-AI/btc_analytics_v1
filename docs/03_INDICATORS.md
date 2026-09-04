@@ -1,87 +1,103 @@
-# Indicateurs
+# Indicateurs canoniques — P4.v1
 
-## 1. Rôle
+## Principe
 
-Les indicateurs transforment les bougies historiques en séries numériques déterministes.
+Un indicateur est une **série descriptive calculée uniquement à partir de bougies closes disponibles au timestamp considéré**. Un indicateur ne porte aucune décision de trading.
 
-Ils **ne prennent aucune décision** et ne produisent pas directement de sémantique d'achat/vente.
+La définition canonique est centralisée dans `backend/app/indicators/registry.py` et versionnée `p4.v1`.
 
-## 2. Registre
+## Familles P4.v1
 
-Chaque indicateur doit être déclaré dans un registre avec :
+### Tendance
 
-- `key` stable ;
-- nom lisible ;
-- paramètres par défaut ;
-- schéma de paramètres ;
-- composants de sortie ;
-- version de calcul ;
-- nombre minimal de points ou politique de warm-up.
+- SMA 20, 50, 100, 200 ;
+- EMA 9, 20, 50, 100, 200.
 
-## 3. Candidats V1
+Les EMA sont initialisées par la SMA des `period` premières valeurs, puis utilisent `alpha = 2 / (period + 1)`.
 
-À confirmer avant P4 :
+### Momentum
 
-- EMA ;
-- SMA ;
-- RSI ;
-- ATR ;
-- MACD.
+- RSI 14, lissage Wilder ;
+- delta RSI sur une bougie ;
+- Stochastic RSI 14/14/3/3 ;
+- ROC 12 ;
+- MACD 12/26/9, signal et histogramme.
 
-Le système doit supporter plusieurs instances paramétrées, par exemple EMA20 et EMA50.
+### Volatilité
 
-## 4. Warm-up
+- ATR 14, lissage Wilder ;
+- ATR 14 en pourcentage du close ;
+- Bollinger 20/2 ;
+- largeur Bollinger en pourcentage ;
+- position du close dans les bandes.
 
-Une valeur indisponible pendant le warm-up reste `null`/absente selon le contrat choisi. Elle ne doit jamais être remplacée arbitrairement par zéro.
+L'écart-type Bollinger est l'écart-type population de la fenêtre 20.
 
-Les events dépendant d'un indicateur ne peuvent apparaître avant que toutes leurs entrées soient valides.
+### Force de tendance
 
-## 5. Versioning
+- ADX 14 ;
+- +DI 14 ;
+- -DI 14.
 
-Le même nom avec un algorithme modifié doit recevoir une nouvelle version de définition.
+### Volume / flux
 
-Une valeur doit pouvoir être reliée à :
+- Volume SMA 20 ;
+- ratio volume / SMA20 ;
+- OBV ;
+- MFI 14 ;
+- CMF 20 ;
+- rolling VWAP 20 basé sur typical price × base volume.
 
-- la définition ;
-- ses paramètres ;
-- sa version ;
-- la candle concernée.
+Le rolling VWAP 20 n'est pas un session VWAP ni un Anchored VWAP.
 
-## 6. Calcul incrémental
+### Structure
 
-Le système doit pouvoir calculer uniquement les nouvelles valeurs lorsque l'algorithme le permet, mais la correction prime sur l'optimisation.
+- Donchian upper/lower 20 calculés sur les **20 bougies précédentes, current exclue** ;
+- position dans Donchian ;
+- plus haut / plus bas précédents sur 20, 50, 100 bougies ;
+- distance au high/low précédent 20.
 
-Si une définition change, un recalcul historique versionné ou un remplacement contrôlé doit être possible.
+### Valeurs dérivées
 
-## 7. Validation
+- distance close → EMA20/50/200 en % ;
+- pente EMA20/50/200 = variation % sur une bougie ;
+- RSI delta ;
+- ATR% ;
+- BB width/position ;
+- volume ratio ;
+- Donchian position.
 
-Chaque indicateur possède :
+## Warm-up
 
-- tests unitaires sur séries simples ;
-- comparaison à des valeurs de référence choisies ;
-- tests de bord ;
-- test de déterminisme ;
-- test de causalité par troncature de série.
+Une valeur non définie pendant sa phase de warm-up est persistée en `null`. Aucun remplissage artificiel, backward fill ou utilisation de données futures n'est autorisé.
 
-### Test de causalité par troncature
+Exemples :
 
-Si on calcule un indicateur sur les candles `0..T`, la valeur à T doit être identique à celle obtenue sur `0..T+N` pour tout indicateur causal standard.
+- SMA20 : première valeur après 20 bougies ;
+- EMA200 : première valeur après 200 bougies ;
+- RSI14 : après 14 changements close-to-close ;
+- ADX14 : après constitution des DI/DX puis du premier ADX ;
+- Donchian20 : première valeur sur la 21e bougie, puisque la bougie courante est exclue du canal précédent.
 
-## 8. Exposition API
+## Provenance
 
-Le frontend doit demander les séries par :
+Chaque snapshot conserve `candle_provenance` :
 
-- symbole ;
-- timeframe ;
-- plage ;
-- clé d'indicateur ;
-- paramètres/version si plusieurs variantes existent.
+- `native` ;
+- `synthetic_proxy`.
 
-## 9. Affichage
+Les indicateurs peuvent donc rester continus sur la période reconstruite tout en permettant aux analyses futures de filtrer les occurrences issues du proxy.
 
-Deux modes :
+## Stockage
 
-- overlay sur le prix : EMA, SMA ;
-- panel séparé : RSI, MACD, ATR selon choix UX.
+`indicator_snapshots` contient une ligne par bougie close et par `registry_version`, avec les valeurs dans un document JSON/JSONB. Cette décision privilégie l'évolutivité du registry en V1. La taille réelle sur le timeframe `1m` devra être mesurée avant généralisation complète.
 
-Le frontend ne doit pas recalculer une version « visuelle » différente de la valeur canonique backend.
+## Rebuild P4.v1
+
+La commande :
+
+```text
+make analysis-build TIMEFRAME=1d
+```
+
+recalcule de manière déterministe toute la série du timeframe et remplace uniquement les données `p4.v1` de ce timeframe dans la transaction courante.

@@ -4,71 +4,120 @@
 
 ## État global
 
-- **Phase actuelle** : `P2.2 — Market Data continuity`.
-- **Statut** : code prêt ; validation locale du remplissage synthétique à effectuer avant P3.
+- **Phase actuelle** : `P4 — Indicators & Events`.
+- **Statut** : lot P4 implémenté ; validation locale requise sur `1d` avant tag.
+- **Dernier jalon validé** : `p3-market-ui`.
 - **Instrument canonique** : Binance Spot `BTCUSDC`.
 - **Backend** : FastAPI + SQLAlchemy + Alembic.
-- **Frontend** : Next.js + TypeScript + pnpm + shadcn/ui + TradingView Lightweight Charts™.
+- **Frontend** : Next.js + TypeScript + pnpm + shadcn/ui Base UI + TradingView Lightweight Charts™.
 - **Base** : PostgreSQL local via Compose.
-- **Indicateurs / events / patterns / forward analysis** : non implémentés volontairement.
+- **Patterns / contextes / séquences / forward analysis** : non implémentés volontairement.
 
-## Market Data disponible
+## Jalons validés
 
-P2 fournit : backfill Binance, sync incrémentale, idempotence, gaps, repair, API et couverture par timeframe.
+### P2 — Market Data
 
-P2.1 distingue les gaps `structural` des gaps `unexpected`.
+- backfill et sync Binance ;
+- idempotence ;
+- intégrité/gaps ;
+- continuité historique contrôlée ;
+- provenance `native` / `synthetic_proxy` ;
+- proxy `BTCBUSD` pour le trou historique ;
+- tag : `p2-market-data`.
 
-P2.2 ajoute une continuité contrôlée pour le trou historique BTCUSDC :
+### P3 — Market UI
 
-- proxy : `BTCBUSD` ;
-- source d'archive : Binance Data Vision ;
-- checksum SHA-256 vérifié ;
-- provenance persistée : `native` / `synthetic_proxy` ;
-- `source_symbol=BTCBUSD` sur les bougies reconstruites ;
-- priorité absolue aux bougies natives ;
-- compteurs `native_candle_count` et `synthetic_candle_count` ;
-- filtre API par provenance.
+- chandeliers BTCUSDC réels ;
+- volume ;
+- sélection timeframe ;
+- chargement historique par fenêtres ;
+- inspection OHLC/provenance ;
+- TradingView Lightweight Charts™ ;
+- shadcn/ui ;
+- tag : `p3-market-ui`.
 
-## Migrations
+## P4 implémenté dans ce lot
 
-- `0001_bootstrap`
-- `0002_market_data`
-- `0003_structural_gaps`
-- `0004_candle_provenance`
+### Indicators P4.v1
 
-## Commandes de validation locale
+Registry versionné avec :
+
+- SMA 20/50/100/200 ;
+- EMA 9/20/50/100/200 ;
+- RSI14 + delta ;
+- Stoch RSI 14/14/3/3 ;
+- ROC12 ;
+- MACD 12/26/9 ;
+- ATR14 + ATR% ;
+- Bollinger 20/2 + width/position ;
+- ADX14, +DI, -DI ;
+- Volume SMA20 + ratio ;
+- OBV ;
+- MFI14 ;
+- CMF20 ;
+- rolling VWAP20 ;
+- Donchian20 précédent ;
+- rolling highs/lows 20/50/100 ;
+- distances et slopes dérivées.
+
+Les valeurs sont calculées uniquement sur bougies closes. Les warm-ups sont `null` et ne sont jamais remplis avec des données futures.
+
+### Events P4.v1
+
+Registry versionné avec notamment :
+
+- crosses EMA 9/20, 20/50, 50/200 ;
+- close/EMA200 ;
+- seuils RSI ;
+- MACD cross / histogram zero ;
+- ROC zero ;
+- ADX25 et DMI ;
+- breaks Bollinger ;
+- breaks Donchian20 ;
+- volume spike ;
+- seuils MFI.
+
+Un event reste descriptif : aucune décision d'achat/vente.
+
+### UI P4
+
+- EMA20/50/200 activées par défaut ;
+- toggles Bollinger / Donchian / RSI / MACD / markers ;
+- panes TradingView pour RSI et MACD ;
+- markers d'événements sur les chandeliers ;
+- cartes de valeurs RSI, ADX, ATR%, volume ratio, MFI, CMF, BB width et distance EMA200 ;
+- provenance des bougies/snapshots/events conservée.
+
+## Migration attendue
 
 ```text
+0005_indicators_events
+```
+
+Elle ajoute :
+
+- `indicator_snapshots` ;
+- `technical_events`.
+
+## Validation locale requise
+
+```text
+make backend-install
 make migrate
 make backend-check
-make market-fill-continuity TIMEFRAME=1d
+make frontend-check
+make analysis-build TIMEFRAME=1d
 ```
 
-Résultat attendu pour `1d` après P2.2 :
+Puis lancer backend + frontend et vérifier le chart `1d`.
 
-```text
-gap_count = 0
-structural_gap_count = 0
-unexpected_gap_count = 0
-synthetic_candle_count = 163
-```
+## Limite consciente P4.v1
 
-Puis vérifier :
-
-```text
-GET /api/v1/market/timeframes
-GET /api/v1/market/candles?timeframe=1d&from=2022-09-28T00:00:00Z&to=2023-03-13T00:00:00Z&limit=500
-GET /api/v1/market/candles?timeframe=1d&provenance=synthetic_proxy&limit=500
-GET /api/v1/market/gaps?timeframe=1d
-```
-
-## Caveat analytique obligatoire
-
-Une bougie `synthetic_proxy` n'est pas une transaction native BTCUSDC. Son prix et son activité viennent de BTCBUSD sous l'hypothèse de continuité 1:1 BUSD/USDC utilisée par Binance pendant cette période. Les futurs indicateurs basés uniquement sur le prix peuvent choisir de l'inclure ; les analyses de volume devront traiter explicitement cette provenance.
+Le calcul est actuellement un **rebuild déterministe complet par timeframe**. Ne pas lancer automatiquement plusieurs millions de bougies `1m` avant benchmark local de temps et de taille PostgreSQL. Le checkpoint/incrémental exact est la prochaine optimisation si les mesures l'exigent.
 
 ## Prochaine phase après validation
 
-`P3 — Visualisation des chandeliers` : chargement FastAPI, TradingView Lightweight Charts, sélection timeframe shadcn/ui, volume et chargement progressif.
+`P5 — Chart Patterns` : pivots/swing points puis premières figures chartistes causales et explicables.
 
 ## Interdictions de scope
 

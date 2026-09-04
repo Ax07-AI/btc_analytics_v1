@@ -5,6 +5,8 @@ from sqlalchemy import engine_from_config, pool
 
 from app.core.config import get_settings
 from app.db.base import Base
+from app.events import models as event_models  # noqa: F401
+from app.indicators import models as indicator_models  # noqa: F401
 from app.market_data import models as market_data_models  # noqa: F401
 
 config = context.config

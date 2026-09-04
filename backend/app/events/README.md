@@ -1,5 +1,5 @@
-# events
+# Events
 
-Reserved for the architecture described in `ARCHITECTURE.md`.
+Couche P4B. Un event est une occurrence technique descriptive à un timestamp. Le registry `p4.v1` définit labels/directions/markers ; `engine.py` applique uniquement des règles causales sur la bougie close et les snapshots connus à T/T-1.
 
-No domain implementation belongs here during P1 unless `CURRENT_STATE.md` explicitly advances the project to the corresponding phase.
+Aucun event n'est un ordre ou un signal d'achat/vente.

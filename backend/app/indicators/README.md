@@ -1,5 +1,5 @@
-# indicators
+# Indicators
 
-Reserved for the architecture described in `ARCHITECTURE.md`.
+Couche P4A. Le registry canonique est `registry.py` (`p4.v1`). `engine.py` calcule les séries en streaming sur bougies closes ; `service.py` persiste les snapshots et orchestre la détection d'events.
 
-No domain implementation belongs here during P1 unless `CURRENT_STATE.md` explicitly advances the project to the corresponding phase.
+Aucune décision de trading n'appartient à cette couche.

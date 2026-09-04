@@ -95,3 +95,16 @@ Migration `0004_candle_provenance` ajoute à `candles` :
 - `synthetic_candle_count`.
 
 L'identité `(source, symbol, timeframe, open_time)` ne change pas. La règle d'upsert garantit `native > synthetic_proxy`.
+
+
+## P4 — `indicator_snapshots`
+
+Identité : `(source, symbol, timeframe, open_time, registry_version)`.
+
+Champs structurants : `candle_provenance`, `registry_version`, `values`, timestamps techniques. `values` est JSON/JSONB et contient uniquement nombres finis ou `null` pendant warm-up.
+
+## P4 — `technical_events`
+
+Identité : `(source, symbol, timeframe, open_time, event_type, registry_version)`.
+
+Champs structurants : `event_type`, `family`, `direction`, `candle_provenance`, `payload`. Le payload contient l'evidence minimale de la règle ; le contexte analytique complet reste récupérable via le snapshot du même timestamp.

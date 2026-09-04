@@ -23,7 +23,7 @@ def create_app() -> FastAPI:
     settings = get_settings()
     application = FastAPI(
         title="BTC Analytics API",
-        version="0.2.0",
+        version="0.4.0",
         description="Analytical API for Binance Spot BTCUSDC.",
         lifespan=lifespan,
     )

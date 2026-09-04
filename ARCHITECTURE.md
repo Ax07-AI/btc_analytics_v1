@@ -155,6 +155,22 @@ Le frontend comporte trois domaines principaux :
 
 Le frontend ne recalcule pas les indicateurs canoniques. Il affiche les valeurs produites par le backend.
 
+### P3 — Flux Market UI
+
+```text
+GET /api/v1/market/timeframes
+        ↓
+choix d'un timeframe disponible
+        ↓
+GET /api/v1/market/candles (fenêtre bornée)
+        ↓
+MarketWorkspace
+        ↓
+TradingViewChart (candles + volume)
+```
+
+Le navigateur ne charge jamais l'intégralité de l'historique `1m` d'un coup. La fenêtre initiale contient au plus 1200 bougies et l'historique précédent est récupéré par lots. La provenance P2.2 (`native` / `synthetic_proxy`) reste visible dans l'inspecteur et n'est jamais supprimée au niveau frontend.
+
 ## 4. Base de données
 
 PostgreSQL est retenu pour la V1 afin de conserver un système simple :
@@ -273,3 +289,30 @@ BTCBUSD Data Vision --[structural gap only]------>│   provenance obligatoire
 ```
 
 La continuité synthétique ne remplace jamais une bougie native. Elle sert uniquement à éviter une rupture analytique lorsque le marché BTCUSDC était indisponible sur Binance.
+
+
+## P4 — Indicators & Events
+
+P4 ajoute deux couches backend distinctes :
+
+```text
+candles closes
+   ↓
+IndicatorEngine (registry p4.v1)
+   ↓
+indicator_snapshots
+   ↓
+EventEngine (registry p4.v1)
+   ↓
+technical_events
+   ↓
+FastAPI /analysis/*
+   ↓
+TradingView overlays / panes / markers
+```
+
+Les calculs d'indicateurs sont streaming et causaux : l'algorithme parcourt les bougies closes dans l'ordre et garde uniquement les états/fenêtres nécessaires en mémoire. Le frontend ne recalcule aucun indicateur.
+
+`indicator_snapshots` conserve un document de valeurs versionné par bougie. `technical_events` conserve les occurrences ponctuelles avec payload minimal et provenance. Une bougie `synthetic_proxy` peut alimenter la continuité analytique mais sa provenance reste propagée dans le snapshot et dans l'event.
+
+P4.v1 utilise volontairement un rebuild complet par timeframe afin de privilégier la déterminisme avant optimisation. Les timeframes très lourds, notamment `1m`, doivent être benchmarkés avant généralisation ; un checkpoint incrémental exact sera ajouté si les mesures le justifient.

@@ -125,3 +125,8 @@ Le lot P2 ajoute des tests exécutables pour :
 - health/configuration existantes.
 
 La validation finale doit également inclure localement PostgreSQL réel, migration Alembic et un backfill Binance `1d` avant de lancer les timeframes plus volumineux.
+
+
+## P4
+
+Les tests couvrent : warm-up et valeurs de référence simples, propagation de provenance, crosses/seuils/breakouts, rebuild remplaçable, persistance events/snapshots et contrats API. La validation locale requiert `ruff`, `mypy`, `pytest`, `eslint`, `tsc` et `next build`.

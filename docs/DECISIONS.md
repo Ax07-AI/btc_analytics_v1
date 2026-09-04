@@ -20,7 +20,7 @@ Ce fichier résume les décisions. Les choix architecturaux majeurs disposent au
 | D-014 | L'ordre intrabougie n'est jamais inventé si high et low touchent deux seuils | Acceptée |
 | D-015 | TradingView Lightweight Charts™ comme bibliothèque de chart V1 | Acceptée |
 | D-016 | Liste finale des timeframes V1 | Ouverte |
-| D-017 | Liste finale des indicateurs V1 | Ouverte |
+| D-017 | Liste canonique des indicateurs P4.v1 définie dans le registry versionné | Acceptée |
 | D-018 | Liste finale des patterns V1 | Ouverte |
 | D-019 | Chaque timeframe V1 est récupéré directement depuis Binance, sans resampling canonique | Acceptée |
 | D-020 | pnpm est l’unique gestionnaire de paquets frontend | Acceptée |
@@ -53,3 +53,15 @@ Une décision `Acceptée` peut évoluer, mais son remplacement doit être explic
 | D-027 | Le trou structurel 2022-09-29 → 2023-03-12 peut être comblé par un proxy BTCBUSD explicitement marqué `synthetic_proxy` | Acceptée |
 | D-028 | Les archives Binance Data Vision sont utilisées pour les marchés historiques/délistés et leur checksum SHA-256 est vérifié | Acceptée |
 | D-029 | Les volumes/trades d'une bougie `synthetic_proxy` représentent l'activité du marché proxy BTCBUSD, pas une activité native BTCUSDC | Acceptée |
+
+
+## Mise à jour P4 — Indicators & Events
+
+| ID | Décision | Statut |
+|---|---|---|
+| D-030 | P4 regroupe Indicators et Events en deux sous-couches distinctes afin de livrer immédiatement les markers analytiques | Acceptée |
+| D-031 | Les warm-ups non définis sont persistés en `null`, sans backfill artificiel | Acceptée |
+| D-032 | Donchian20 et rolling highs/lows utilisés pour breakout excluent la bougie courante | Acceptée |
+| D-033 | Les snapshots/events propagent la provenance native ou synthetic_proxy | Acceptée |
+| D-034 | P4.v1 privilégie un rebuild complet déterministe avant optimisation incrémentale | Acceptée |
+| D-035 | Le frontend ne recalcule aucun indicateur et consomme uniquement `/api/v1/analysis/*` | Acceptée |

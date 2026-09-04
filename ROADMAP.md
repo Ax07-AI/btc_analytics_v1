@@ -1,143 +1,51 @@
 # Roadmap
 
-La roadmap est volontairement séquentielle. Chaque phase doit laisser le projet dans un état cohérent et testable.
+La roadmap est séquentielle. Chaque phase doit laisser le projet cohérent, testable et documenté.
 
-## P0 — Documentation & contrats
+## P0 — Documentation & contrats [x]
 
-**Objectif** : définir le projet avant l'implémentation.
+Vision, périmètre, architecture, modèle métier, stockage, API, causalité, tests, conventions IA et `CURRENT_STATE.md`.
 
-Livrables :
+## P1 — Bootstrap technique [x]
 
-- vision et périmètre ;
-- architecture ;
-- modèle métier ;
-- modèle de stockage ;
-- contrats API ;
-- comportement frontend ;
-- causalité ;
-- stratégie de tests ;
-- conventions IA ;
-- ADR initiaux ;
-- `CURRENT_STATE.md`.
+FastAPI, Next.js, pnpm, shadcn/ui, PostgreSQL, Alembic, health checks, lint/typecheck/tests et commandes de développement.
 
-**Definition of Done** : aucun concept central n'est ambigu entre `candle`, `indicator`, `event`, `pattern`, `context`, `sequence` et `forward outcome`.
+## P2 — Market Data Binance [x]
 
-**État** : réalisée et utilisée comme contrat de départ.
+Backfill, sync incrémentale, idempotence, gaps, continuité BTCUSDC, provenance native/proxy et API market data.
 
----
+Tag : `p2-market-data`.
 
-## P1 — Bootstrap technique
+## P3 — Market UI [x]
 
-**État** : en cours — squelette initial créé, validation locale complète à effectuer.
+TradingView Lightweight Charts™, chandeliers/volume, sélection timeframe, chargement progressif, inspection OHLC/provenance et shadcn/ui.
 
-**Objectif** : créer un dépôt exécutable sans logique métier.
+Tag : `p3-market-ui`.
 
-Livrables :
+## P4 — Indicators & Events [~]
 
-- application FastAPI minimale ;
-- application Next.js minimale ;
-- pnpm comme gestionnaire de paquets frontend ;
-- shadcn/ui initialisé comme système de composants ;
-- PostgreSQL local ;
-- migrations ;
-- configuration `.env` documentée ;
-- health checks ;
-- logging structuré minimal ;
-- formatage/lint/type checking/tests ;
-- commandes de développement simples.
+**Objectif** : créer le socle analytique technique canonique.
 
-**DoD** : frontend, backend et base démarrent localement ; l'API répond à un endpoint de santé ; pnpm est utilisé sans lockfile npm/yarn ; shadcn/ui est initialisé ; CI locale passe.
+Livrables du lot :
 
----
-
-## P2 — Market Data Binance
-
-**Statut** : implémentation livrée ; validation locale complète à effectuer.
-
-**Objectif** : disposer d'une source de bougies canonique, complète et vérifiable.
-
-Livrables :
-
-- client Binance REST ;
-- téléchargement historique paginé ;
-- reprise sur interruption ;
-- upsert idempotent ;
-- contrôle des gaps et doublons ;
-- synchronisation incrémentale ;
-- endpoints de statut de couverture ;
-- tests d'intégrité ;
-- CLI `backfill` / `incremental` / `repair` ;
-- API candles/timeframes/gaps/sync.
-
-**DoD** : pour chaque timeframe activé, le système connaît le début, la fin, le nombre de bougies et les gaps éventuels.
-
----
-
-## P3 — Visualisation des chandeliers
-
-**Objectif** : valider visuellement les données avant les dérivés.
-
-Livrables :
-
-- page Market ;
-- sélection timeframe ;
-- chargement par plage ;
-- chandelier ;
-- volume ;
-- navigation temporelle ;
-- gestion propre des grandes plages.
-
-**DoD** : une période arbitraire de BTCUSDC peut être inspectée de façon fluide et les timestamps correspondent aux données stockées.
-
----
-
-## P4 — Indicateurs
-
-**Objectif** : calculer des séries techniques canoniques.
-
-Livrables :
-
-- registre d'indicateurs ;
-- version des définitions ;
+- registry d'indicateurs versionné ;
+- SMA/EMA, RSI/Stoch RSI/ROC/MACD, ATR/Bollinger, ADX/DMI, volume/OBV/MFI/CMF/VWAP, Donchian/rolling levels et dérivés ;
 - warm-up explicite ;
-- calcul incrémental ;
-- persistance ;
-- API ;
-- overlays/panels frontend ;
-- jeux de référence de tests.
+- persistance `indicator_snapshots` ;
+- registry d'événements ;
+- crosses/seuils/breakouts descriptifs ;
+- persistance `technical_events` ;
+- API `/analysis/*` ;
+- overlays/panes/markers TradingView ;
+- tests de calcul, détection, service et API.
 
-Candidats V1 : EMA, SMA, RSI, ATR, MACD. La liste exacte doit être figée avant implémentation de P4.
+**À valider avant tag** : migration, backend-check, frontend-check, rebuild `1d`, inspection visuelle.
 
-**DoD** : les valeurs sont déterministes, documentées et visualisables.
+**Limite mesurée ensuite** : benchmark avant rebuild massif `1m`; checkpoint incrémental exact à ajouter si nécessaire.
 
----
+Tag prévu : `p4-indicators-events`.
 
-## P5 — Events & Markers
-
-**Objectif** : transformer des conditions techniques ponctuelles en événements explicites.
-
-Premiers candidats :
-
-- croisement EMA rapide/lente haussier ;
-- croisement EMA rapide/lente baissier ;
-- RSI entre/sort de zones paramétrées ;
-- MACD line/signal cross ;
-- cassure d'un plus haut/bas sur fenêtre paramétrée.
-
-Livrables :
-
-- registre d'événements ;
-- détecteurs versionnés ;
-- persistance idempotente ;
-- evidence/context minimal ;
-- markers sur chart ;
-- filtres UI.
-
-**DoD** : chaque marker est retraçable jusqu'à une définition et aux valeurs qui l'ont produit.
-
----
-
-## P6 — Figures chartistes
+## P5 — Chart Patterns
 
 **Objectif** : détecter des structures de prix causales et explicables.
 
@@ -145,110 +53,49 @@ Livrables :
 
 - pivots/swing points ;
 - modèle d'instance de pattern ;
-- transitions `forming`, `confirmed`, `invalidated`, `expired` si nécessaire ;
+- états `forming`, `confirmed`, `invalidated`, `expired` lorsque pertinent ;
 - géométrie sérialisée ;
-- historique des transitions ;
-- overlays frontend.
+- double top/bottom, triangles, head & shoulders/inverse après définition déterministe ;
+- overlays frontend ;
+- tests de causalité.
 
-Candidats : double top/bottom, triangles, head & shoulders / inverse. La liste finale sera réduite à des patterns dont les règles peuvent être rendues suffisamment déterministes.
+## P6 — Contextes & séquences
 
-**DoD** : une confirmation historique peut être reconstruite sans utiliser de bougies futures dans sa décision.
-
----
-
-## P7 — Contextes & séquences
-
-**Objectif** : permettre la composition de conditions analytiques.
+**Objectif** : composer indicateurs, events et patterns.
 
 Livrables :
 
-- DSL/structure JSON de contexte ;
-- conditions sur indicateurs ;
-- événements obligatoires/facultatifs ;
-- pattern actif ou transition de pattern ;
+- conditions sur valeurs à T ;
 - opérateurs AND/OR simples ;
-- séquences ordonnées avec fenêtre maximale en nombre de bougies ;
-- moteur de résolution d'occurrences ;
-- UI de composition initiale.
+- événements obligatoires/facultatifs ;
+- pattern actif/confirmé ;
+- séquences ordonnées avec fenêtre maximale en bougies ;
+- résolution d'anchors historiques.
 
-**DoD** : une requête combinée renvoie une liste stable d'anchors historiques.
+## P7 — Forward Price Analysis
 
----
-
-## P8 — Forward Price Analysis
-
-**Objectif** : mesurer ce qui s'est produit après chaque anchor.
+**Objectif** : mesurer ce qui s'est produit après un anchor sans transformer l'outil en backtest.
 
 Livrables :
 
-- horizons en nombre de bougies ;
-- rendement close-to-close ;
-- excursion haussière maximale ;
-- excursion baissière maximale ;
-- temps jusqu'au plus haut/bas ;
-- first-hit de seuils paramétrés ;
-- agrégations statistiques ;
-- gestion des occurrences censurées en fin d'historique ;
-- API d'analyse.
+- rendement à horizons en bougies ;
+- MFE/MAE ;
+- drawdown/excursions ;
+- temps au high/low ;
+- first-hit de seuils ;
+- occurrences censurées en fin d'historique ;
+- agrégations statistiques.
 
-**DoD** : aucun outcome futur n'entre dans la sélection de l'occurrence qui l'a précédé.
+Règle : aucune information future ne participe à la sélection de l'anchor.
 
----
+## P8 — Explorateur analytique
 
-## P9 — Explorateur analytique
+Builder de contextes/séquences, occurrences, tableaux, distributions, statistiques descriptives et navigation d'un résultat vers le chart.
 
-**Objectif** : réunir le workflow utilisateur complet.
+## P9 — Hardening
 
-Livrables :
-
-- builder de contexte/séquence ;
-- nombre d'occurrences ;
-- tableau des occurrences ;
-- statistiques descriptives ;
-- distributions ;
-- passage d'une ligne de résultat au chart au timestamp concerné ;
-- sauvegarde locale de requêtes analytiques si utile.
-
-**DoD** : l'utilisateur peut poser une question analytique sans écrire de SQL.
-
----
-
-## P10 — Hardening
-
-**Objectif** : rendre la V1 fiable et maintenable.
-
-Livrables :
-
-- optimisation des requêtes ;
-- pagination/caches si nécessaires ;
-- migrations robustes ;
-- métriques et logs ;
-- sauvegarde/restauration locale ;
-- documentation d'exploitation ;
-- tests end-to-end ;
-- audit de causalité ;
-- audit de reproductibilité.
-
-**DoD** : une installation neuve peut reconstruire les données et reproduire une analyse documentée.
+Optimisation des requêtes et calculs, checkpoint incrémental si requis par les benchmarks, caches/pagination, backup/restore, métriques, E2E, audit causalité/reproductibilité.
 
 ## Règle d'évolution
 
-Toute nouvelle idée doit être classée :
-
-- nécessaire à la phase courante ;
-- future mais compatible avec le périmètre ;
-- hors périmètre.
-
-Les idées de stratégie, backtest, scanner ou ML vont automatiquement dans **hors périmètre** tant que `PROJECT.md` n'est pas officiellement modifié.
-
-
-## P2.2 — continuité historique BTCUSDC
-
-- [x] classifier le trou structurel connu ;
-- [x] ajouter la provenance candle ;
-- [x] lire les archives historiques Binance Data Vision ;
-- [x] vérifier les checksums ;
-- [x] protéger les bougies natives contre tout overwrite synthétique ;
-- [x] exposer la provenance par API ;
-- [ ] valider localement `1d` puis les autres timeframes ;
-- [ ] taguer `p2-market-data` après validation réelle.
+Toute nouvelle idée est classée : phase courante, future compatible ou hors scope. Stratégie, backtest, scanner et ML restent hors scope tant que `PROJECT.md` n'est pas officiellement modifié.

@@ -106,3 +106,16 @@ Filtre optionnel :
 ```
 
 `GET /api/v1/market/timeframes` expose également `native_candle_count` et `synthetic_candle_count`.
+
+
+## P4 — Analysis API
+
+```text
+GET /api/v1/analysis/indicators/registry
+GET /api/v1/analysis/events/registry
+GET /api/v1/analysis/status?timeframe=1d
+GET /api/v1/analysis/indicators?timeframe=1d&from=...&to=...&limit=1200
+GET /api/v1/analysis/events?timeframe=1d&from=...&to=...&limit=5000
+```
+
+`keys` peut être répété sur `/analysis/indicators` afin de réduire les valeurs retournées. `event_types` peut être répété sur `/analysis/events`. Les timestamps de filtre doivent être timezone-aware.
