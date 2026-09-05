@@ -8,7 +8,7 @@ endif
 
 TIMEFRAME ?= 1h
 
-.PHONY: setup env db-up db-down backend-install backend-dev backend-test backend-check migrate frontend-install frontend-ui-init frontend-dev frontend-check check market-backfill market-backfill-all market-sync market-sync-all market-repair market-repair-all market-fill-continuity market-fill-continuity-all analysis-build analysis-build-all patterns-build patterns-build-all zigzag-build zigzag-build-all
+.PHONY: setup env db-up db-down backend-install backend-dev backend-test backend-check migrate frontend-install frontend-ui-init frontend-dev frontend-check check market-backfill market-backfill-all market-sync market-sync-all market-repair market-repair-all market-fill-continuity market-fill-continuity-all analysis-build analysis-build-all patterns-build patterns-build-all patterns-calibrate patterns-calibrate-all zigzag-build zigzag-build-all
 
 env:
 	@$(COPY_ENV)
@@ -72,6 +72,12 @@ patterns-build: env
 
 patterns-build-all: env
 	cd backend && uv run python -m app.patterns.cli --all
+
+patterns-calibrate: env
+	cd backend && uv run python -m app.pattern_calibration.cli --timeframe $(TIMEFRAME)
+
+patterns-calibrate-all: env
+	cd backend && uv run python -m app.pattern_calibration.cli --all
 
 zigzag-build: env
 	cd backend && uv run python -m app.zigzag.cli --timeframe $(TIMEFRAME)

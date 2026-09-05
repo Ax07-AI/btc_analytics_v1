@@ -268,3 +268,15 @@ anchor_provenance_filter = all | native_only | synthetic_only
 ```
 
 La valeur par défaut `all` préserve totalement le comportement P6B existant.
+
+
+## P8A — Pattern Calibration API
+
+```text
+GET /api/v1/pattern-calibration/registry
+GET /api/v1/pattern-calibration/status?timeframe=1d
+GET /api/v1/pattern-calibration/candidates?timeframe=1d
+GET /api/v1/pattern-calibration/summary?timeframe=1d
+```
+
+`candidates` accepte `pivot_sources`, `pattern_types`, `candidate_families`, `accepted` et `limit`. Les diagnostics sont descriptifs et n'altèrent jamais les patterns P5 de production.

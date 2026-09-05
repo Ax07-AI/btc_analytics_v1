@@ -4,9 +4,9 @@
 
 ## État global
 
-- **Phase actuelle** : `P7B — Context Explorer Frontend / chart-first UX`.
-- **Statut** : fonctions P7B validées ; refonte UI chart-first en patch P7B.1 à valider localement avant commit/tag P7B.
-- **Dernier jalon validé** : `p7a-context-explorer-backend` (`3b0d7f7`).
+- **Phase actuelle** : `P8A — Pattern Validation & Calibration Backend`.
+- **Statut** : lot backend diagnostique prêt pour validation locale ; aucun changement des règles de production P5.v2.
+- **Dernier jalon validé** : `p7d-workbench-ux` (`4b6ffb5`).
 - **Instrument canonique** : Binance Spot `BTCUSDC`.
 - **Backend** : FastAPI + SQLAlchemy + Alembic.
 - **Frontend** : Next.js + TypeScript + pnpm + shadcn/ui + TradingView Lightweight Charts™.
@@ -23,6 +23,9 @@
 - P6A Forward Analysis Backend — tag `p6a-forward-analysis-backend` (`43e1b79`).
 - P6B Forward Analysis Frontend — tag `p6b-forward-analysis-frontend` (`e14d74c`).
 - P7A Context Explorer Backend — tag `p7a-context-explorer-backend` (`3b0d7f7`).
+- P7C-A ZigZag Backend — tag `p7c-a-zigzag-backend` (`1e1da7d`).
+- P7C-B ZigZag Frontend — tag `p7c-b-zigzag-frontend` (`777100b`).
+- P7D Workbench UX — tag `p7d-workbench-ux` (`4b6ffb5`).
 
 ## P6 — analytique validée
 
@@ -147,7 +150,7 @@ Validation du lot reconstruit : 45 tests PASS, compileall PASS, migration `0001�
 
 ## P7B — Context Explorer Frontend
 
-Statut : **fonctionnellement validé ; patch P7B.1 chart-first en attente de validation locale avant tag**.
+Statut : **validé et intégré dans le workbench chart-first**.
 
 Ajouts frontend :
 
@@ -183,5 +186,43 @@ Aucun changement backend ou migration.
 ## P7C / P7D — Structure et UX
 
 - P7C-A ZigZag Backend : tag `p7c-a-zigzag-backend` (`1e1da7d`), migration `0009_zigzag`, 49 tests backend PASS, ZigZag canonique ATR14 × 2.0 ; sur `1d` : 262 swings, 131 highs, 131 lows.
-- P7C-B ZigZag Frontend : `make frontend-check` PASS ; overlay ZigZag, labels HH/HL/LH/LL et inspection pivot/confirmation intégrés au workbench chart-first. Tag frontend encore à poser si souhaité avant P8.
-- P7D Workbench UX polish : patch frontend en cours de validation locale ; redimensionnement/repli/persistance de la disposition, sans changement analytique ni backend.
+- P7C-B ZigZag Frontend : tag `p7c-b-zigzag-frontend` (`777100b`) ; overlay ZigZag, labels HH/HL/LH/LL et inspection pivot/confirmation intégrés au workbench chart-first.
+- P7D Workbench UX polish : tag `p7d-workbench-ux` (`4b6ffb5`) ; redimensionnement/repli/persistance de la disposition, `make frontend-check` PASS.
+
+
+## P8A — Pattern Validation & Calibration Backend
+
+P8A introduit une couche diagnostique `p8.v1` qui compare les règles **inchangées** de `p5.v2` sur deux sources de structure :
+
+```text
+p5_pivots
+zigzag_p7c
+```
+
+Le snapshot stocke les candidats acceptés/rejetés, métriques ATR/géométriques, raisons de rejet et l'information `retained_in_p5_registry` pour distinguer détection et déduplication.
+
+Tables :
+
+```text
+pattern_calibration_runs
+pattern_candidate_diagnostics
+```
+
+Migration : `0010_pattern_calibration`.
+
+Routes :
+
+```text
+GET /api/v1/pattern-calibration/registry
+GET /api/v1/pattern-calibration/status
+GET /api/v1/pattern-calibration/candidates
+GET /api/v1/pattern-calibration/summary
+```
+
+Commande :
+
+```text
+make patterns-calibrate TIMEFRAME=1d
+```
+
+Garde-fou : P8A ne modifie ni `chart_patterns`, ni `price_pivots`, ni le registry P5 ; aucun outcome P6 n'est utilisé pour accepter/rejeter une figure.

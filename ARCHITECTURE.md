@@ -18,14 +18,14 @@
 ┌──────────────────────────────┐
 │          PostgreSQL          │
 │ candles + derived analytics  │
-└──────┬────────┬────────┬────────┘
-       │        │        │        │
-       ▼        ▼        ▼        ▼
- Indicators   Events   Patterns  ZigZag
-       │        │        │        │
-       └────────┼────────┘        │
-                ▼                 │
-       Context / Sequence Engine │
+└──────┬────────┬────────┬─────┘
+       │        │        │
+       ▼        ▼        ▼
+ Indicators   Events   Patterns
+       │        │        │
+       └────────┼────────┘
+                ▼
+       Context / Sequence Engine
                 │
                 ▼
         Forward Analysis Engine
@@ -80,17 +80,6 @@ Responsabilités :
 
 Cette couche ne produit aucune décision de trading.
 
-### `zigzag`
-
-Responsabilités :
-
-- extraire des swings structurels adaptatifs via ATR14 × 2.0 ;
-- séparer l'extrême géométrique `pivot_time` de sa disponibilité causale `confirmed_at` ;
-- conserver la provenance du pivot et de la bougie de confirmation ;
-- exposer les swings confirmés sans modifier les pivots/figures P5.
-
-Le ZigZag n'est pas persisté comme une valeur rétroactive dans `indicator_snapshots`, précisément pour éviter de faire croire qu'un pivot était connu sur sa bougie d'extrême.
-
 ### `events`
 
 Responsabilités :
@@ -136,6 +125,31 @@ Responsabilités :
 - agréger les résultats.
 
 Cette couche ne peut pas modifier la sélection des anchors en fonction des résultats futurs.
+
+### `pattern_calibration`
+
+Responsabilités P8A :
+
+- comparer les mêmes règles P5.v2 sur `p5_pivots` et `zigzag_p7c` ;
+- enregistrer les fenêtres candidates acceptées et rejetées ;
+- exposer les métriques ATR/géométriques et raisons de rejet ;
+- distinguer passage des règles et déduplication P5 ;
+- fournir un diagnostic reproductible au futur mode d'inspection P8B.
+
+Cette couche est strictement diagnostique : elle ne modifie pas `chart_patterns`, ne change pas le registry P5 et ne consulte aucun outcome forward pour accepter/rejeter une figure.
+
+### `explorer`
+
+Responsabilités P7A :
+
+- sauvegarder les définitions analytiques réutilisables ;
+- versionner les définitions par révisions immuables ;
+- dupliquer et archiver sans perdre l'historique ;
+- exécuter une révision via le moteur P6 existant ;
+- relier les runs persistés à la définition/révision source ;
+- comparer descriptivement plusieurs runs sur leurs horizons communs.
+
+`explorer` orchestre des contrats P6 mais ne recalcule ni indicateurs, ni événements, ni patterns, ni outcomes.
 
 ### `api`
 
@@ -268,6 +282,7 @@ Cette arborescence est maintenant matérialisée. P2 implémente réellement `ma
 │   │   ├── contexts/
 │   │   ├── sequences/
 │   │   ├── forward_analysis/
+│   │   ├── explorer/
 │   │   └── persistence/
 │   └── tests/
 ├── frontend/
@@ -327,3 +342,102 @@ Les calculs d'indicateurs sont streaming et causaux : l'algorithme parcourt les 
 `indicator_snapshots` conserve un document de valeurs versionné par bougie. `technical_events` conserve les occurrences ponctuelles avec payload minimal et provenance. Une bougie `synthetic_proxy` peut alimenter la continuité analytique mais sa provenance reste propagée dans le snapshot et dans l'event.
 
 P4.v1 utilise volontairement un rebuild complet par timeframe afin de privilégier la déterminisme avant optimisation. Les timeframes très lourds, notamment `1m`, doivent être benchmarkés avant généralisation ; un checkpoint incrémental exact sera ajouté si les mesures le justifient.
+
+## P4.3 — Indicator UI registry-driven
+
+P4.3 ne modifie pas le moteur analytique. Il expose davantage de séries P4.v1 dans le frontend en séparant explicitement deux sources de configuration :
+
+```text
+FastAPI registries
+  ├─ label / family / description / event metadata
+  └─ source canonique métier
+
+frontend indicator-ui.ts
+  ├─ couleur
+  ├─ pane TradingView
+  ├─ line vs histogram
+  ├─ visibilité par défaut
+  └─ dépendances visuelles des markers
+```
+
+Le frontend ne duplique donc pas les définitions métier des indicateurs. La seule configuration locale est celle nécessaire au rendu.
+
+Les séries de prix (SMA, EMA, Bollinger, VWAP, Donchian, rolling levels) restent dans le pane principal. Les oscillateurs/mesures ont des panes créés à la demande. Le volume brut devient lui aussi un pane activable plutôt qu'un overlay obligatoire.
+
+Lorsqu'une sélection change, `TradingViewChart` peut être reconstruit mais doit :
+
+1. réinjecter immédiatement chandeliers, séries et markers ;
+2. conserver la plage visible précédente ;
+3. ne jamais demander un recalcul backend.
+
+Les markers sont filtrés localement selon une table de dépendances visuelles. Exemple : un cross EMA20/50 n'est proposé que lorsque `ema_20` et `ema_50` sont visibles ; un event DMI requiert `plus_di_14` et `minus_di_14`.
+
+## P5 — Chart Patterns (implémentation)
+
+P5 matérialise la couche `patterns` annoncée dans l'architecture initiale.
+
+```text
+candles closes
+   ↓
+pivot detector 3/3
+   ↓
+price_pivots
+   ↓
+pattern engine p5.v1
+   ↓
+chart_patterns + pattern_transitions
+   ↓
+FastAPI /patterns/*
+   ↓
+TradingView overlays + transition markers + pivots
+```
+
+### Causalité des pivots
+
+Un pivot appartient à `pivot_time` mais n'est disponible qu'à `confirmed_at`, trois bougies plus tard en P5.v1. Les patterns utilisent `confirmed_at` comme frontière d'information : leur transition `forming` ne peut pas précéder la confirmation du dernier pivot requis.
+
+### Historisation d'état
+
+`chart_patterns.status` décrit l'état final connu au moment du rebuild. `pattern_transitions` conserve la chronologie causale : `forming`, puis éventuellement `confirmed`, `failed` et/ou `invalidated`.
+
+Cette séparation est nécessaire pour P6/P7 : une analyse historique doit pouvoir ancrer exactement la confirmation sans utiliser le statut final futur de la figure.
+
+### Frontend
+
+Le frontend ne redétecte aucune figure. Il reçoit `points`, `segments`, statut et transitions depuis FastAPI. Les segments sont dessinés par des `LineSeries` TradingView sur le pane prix. Les markers de patterns et l'affichage des pivots sont indépendants des markers techniques P4.
+
+Pour éviter une explosion du nombre de séries TradingView, le rendu simultané est borné à 80 patterns correspondant aux filtres courants. Ce plafond est une contrainte de présentation, pas une suppression des patterns backend.
+
+### Performance P5.v1
+
+Le moteur charge actuellement les bougies closes du timeframe pour construire la structure globale. Cette solution privilégie correction et déterminisme pour la première version. Le passage `1m` doit être benchmarké avant usage massif ; P9 pourra introduire une détection incrémentale/checkpointée sans modifier les contrats P5.
+
+## P6A — Context / Sequence / Forward Analysis
+
+P6A matérialise les trois couches qui étaient jusqu'ici seulement prévues :
+
+```text
+Indicators / Events / Pattern transitions
+                 ↓
+        ContextResolver (p6.v1)
+                 ├──────────────┐
+                 ↓              ↓
+            anchors      SequenceResolver
+                 └───────┬──────┘
+                         ↓
+                anchors figés
+                         ↓
+             ForwardAnalysisEngine
+                         ↓
+        outcomes + statistiques descriptives
+                         ↓
+                   analysis_runs
+```
+
+Règle de dépendance : `forward_analysis` peut lire le futur mais ne peut jamais appeler une règle qui modifie la sélection des anchors selon cet outcome.
+
+P6A est backend-only. Aucun calcul P6A canonique n'est ajouté au frontend avant P6B.
+
+### Performance
+
+La V1 privilégie la correction : le futur est lu par anchor sur un horizon borné. Les recherches massives `1m` doivent être benchmarkées avant ajout éventuel d'un mode batch SQL. Le contrat API doit rester stable si cette optimisation est introduite.

@@ -166,3 +166,17 @@ Le lot ajoute des tests pour :
 - cycle migration `0008 → 0007 → 0008`.
 
 Baseline reconstruite P7A : 45 tests pytest PASS.
+
+
+## P8A — tests de calibration des patterns
+
+Les tests couvrent :
+
+- application des mêmes règles P5.v2 aux pivots P5 et ZigZag ;
+- candidat double top accepté sur P5 et rejeté sur ZigZag avec raison explicite ;
+- `detected_at` égal à la dernière confirmation de pivot ;
+- rebuild et persistance du snapshot P8A ;
+- registry/status/candidates/summary API ;
+- cycle migration `0010 → 0009 → 0010`.
+
+P8A ne modifie aucun test golden de production P5 : toute variation des patterns P5 existants serait une régression.

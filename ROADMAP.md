@@ -60,9 +60,26 @@ Tag prévu : `p7a-context-explorer-backend`.
 - sélection et comparaison de runs ;
 - navigation occurrence → chart lorsque pertinente.
 
-## P8 — Pattern Validation & Calibration [ ]
+## P8 — Pattern Validation & Calibration [~]
 
-Corpus d'exemples, faux positifs/faux négatifs, audit ChartSchool pattern par pattern, calibration multi-timeframe, quality score et visual regression.
+### P8A — Backend diagnostics [~]
+
+- comparaison `p5_pivots` vs `zigzag_p7c` avec les mêmes règles P5.v2 ;
+- candidats acceptés et rejetés ;
+- raisons de rejet ordonnées ;
+- métriques ATR / trendlines / symétrie / convergence ;
+- distinction règle acceptée vs déduplication P5 ;
+- snapshot versionné `p8.v1` ;
+- API de status/candidates/summary ;
+- aucune modification du registry P5 de production.
+
+### P8B — Frontend inspection [ ]
+
+Mode d'inspection chart-first : source de pivots, candidats rejetés, points/trendlines, métriques, raisons de rejet et comparaison visuelle P5/ZigZag.
+
+### P8C — Calibration production [ ]
+
+Seulement après inspection d'un corpus : proposer et tester d'éventuels changements de seuils/quality score ou une nouvelle version de registry.
 
 ## P9 — Analytical Explorer hardening [ ]
 
@@ -90,18 +107,18 @@ Stratégies, backtests, scanner, trades, positions, PnL et ML.
 - [x] warnings de comparabilité
 - [x] filtre de provenance anchor dans P6B
 - [x] navigation occurrence -> chart
-- [ ] validation locale `make frontend-check`
-- [ ] smoke tests UI puis tag `p7b-context-explorer-frontend`
+- [x] validation locale `make frontend-check`
+- [x] fonctions P7B intégrées dans le workbench chart-first
 
 ### P7B.1 — Chart-first UX corrective pass
 
-- [ ] Workbench 3 colonnes sur desktop
-- [ ] Chart permanent au centre
-- [ ] Contrôles P4/P5 dans sidebar gauche
-- [ ] Builder P6/P7 dans sidebar droite
-- [ ] Résultats / occurrences / explorer dans panneau inférieur
-- [ ] `make frontend-check` local
-- [ ] smoke tests P6B/P7B sans régression
+- [x] Workbench 3 colonnes sur desktop
+- [x] Chart permanent au centre
+- [x] Contrôles P4/P5 dans sidebar gauche
+- [x] Builder P6/P7 dans sidebar droite
+- [x] Résultats / occurrences / explorer dans panneau inférieur
+- [x] `make frontend-check` local
+- [x] smoke tests P6B/P7B sans régression
 
 Périmètre frontend uniquement. Une fois validé, P7B peut être commit/tagué comme jalon final du Context Explorer frontend.
 
@@ -117,7 +134,7 @@ Périmètre frontend uniquement. Une fois validé, P7B peut être commit/tagué 
 - [x] repli/déploiement indépendant
 - [x] préférences de layout persistées dans `localStorage`
 - [x] raccourcis Alt+1 / Alt+2 / Alt+3 / Alt+0
-- [ ] `make frontend-check` local
-- [ ] smoke test visuel puis commit/tag éventuel
+- [x] `make frontend-check` local
+- [x] commit/tag `p7d-workbench-ux` (`4b6ffb5`)
 
 P7D reste frontend uniquement. La phase suivante recommandée est P8 Pattern Validation & Calibration.

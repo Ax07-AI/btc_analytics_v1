@@ -168,3 +168,18 @@ P7A ajoute :
 - `saved_definition_revision` nullable.
 
 Les runs P6 créés directement restent valides et ont simplement une filiation de définition nulle.
+
+
+## P8A — Pattern calibration
+
+Migration `0010_pattern_calibration` :
+
+### `pattern_calibration_runs`
+
+Snapshot par `source/symbol/timeframe/calibration_version` avec versions P5/ZigZag et compteurs candidats/acceptés.
+
+### `pattern_candidate_diagnostics`
+
+Une ligne par fenêtre candidate : source de pivots, famille, type, acceptation, statut, points, métriques, raisons de rejet et flags diagnostiques.
+
+Ces tables sont diagnostiques et ne référencent pas les outcomes P6.

@@ -29,7 +29,7 @@ Ils utilisent notamment des tolérances fixes autour des extrema dans leur étud
 Référence :
 
 - Andrew W. Lo, Harry Mamaysky, Jiang Wang, *Foundations of Technical Analysis: Computational Algorithms, Statistical Inference, and Empirical Implementation*, Journal of Finance, 2000.
-- <https://www.nber.org/papers/w7613>
+- https://www.nber.org/papers/w7613
 
 ### 2.2 Définitions classiques ChartSchool
 
@@ -44,15 +44,15 @@ Les définitions classiques consultées mettent régulièrement en avant :
 
 Références principales :
 
-- Head & Shoulders Top : <https://chartschool.stockcharts.com/table-of-contents/chart-analysis/chart-patterns/head-and-shoulders-top>
-- Head & Shoulders Bottom : <https://chartschool.stockcharts.com/table-of-contents/chart-analysis/chart-patterns/head-and-shoulders-bottom>
-- Double Top : <https://chartschool.stockcharts.com/table-of-contents/chart-analysis/chart-patterns/double-top-reversal>
-- Double Bottom : <https://chartschool.stockcharts.com/table-of-contents/chart-analysis/chart-patterns/double-bottom-reversal>
-- Symmetrical Triangle : <https://chartschool.stockcharts.com/table-of-contents/chart-analysis/chart-patterns/symmetrical-triangle>
-- Rectangle : <https://chartschool.stockcharts.com/table-of-contents/chart-analysis/chart-patterns/rectangle>
-- Price Channel : <https://chartschool.stockcharts.com/table-of-contents/chart-analysis/chart-patterns/price-channel>
-- Rising Wedge : <https://chartschool.stockcharts.com/table-of-contents/chart-analysis/chart-patterns/rising-wedge>
-- Falling Wedge : <https://chartschool.stockcharts.com/table-of-contents/chart-analysis/chart-patterns/falling-wedge>
+- Head & Shoulders Top : https://chartschool.stockcharts.com/table-of-contents/chart-analysis/chart-patterns/head-and-shoulders-top
+- Head & Shoulders Bottom : https://chartschool.stockcharts.com/table-of-contents/chart-analysis/chart-patterns/head-and-shoulders-bottom
+- Double Top : https://chartschool.stockcharts.com/table-of-contents/chart-analysis/chart-patterns/double-top-reversal
+- Double Bottom : https://chartschool.stockcharts.com/table-of-contents/chart-analysis/chart-patterns/double-bottom-reversal
+- Symmetrical Triangle : https://chartschool.stockcharts.com/table-of-contents/chart-analysis/chart-patterns/symmetrical-triangle
+- Rectangle : https://chartschool.stockcharts.com/table-of-contents/chart-analysis/chart-patterns/rectangle
+- Price Channel : https://chartschool.stockcharts.com/table-of-contents/chart-analysis/chart-patterns/price-channel
+- Rising Wedge : https://chartschool.stockcharts.com/table-of-contents/chart-analysis/chart-patterns/rising-wedge
+- Falling Wedge : https://chartschool.stockcharts.com/table-of-contents/chart-analysis/chart-patterns/falling-wedge
 
 ## 3. Audit de P5.v1
 
@@ -171,7 +171,7 @@ prominence >= 0.65 ATR
 
 Cette mesure est inspirée du concept général de prominence utilisé en traitement du signal : un pic doit ressortir suffisamment de son environnement local.
 
-Référence conceptuelle : <https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.find_peaks.html>
+Référence conceptuelle : https://docs.scipy.org/doc/scipy/reference/generated/scipy.signal.find_peaks.html
 
 ### 6.3 Compression locale
 
@@ -588,3 +588,8 @@ post-confirm invalidation            6 .. 30 bars, proportional
 ```
 
 Ces paramètres sont **des valeurs de départ versionnées**, pas des vérités universelles.
+
+
+## P8 — Validation et calibration
+
+P8A n'altère pas les seuils P5.v2. Il exécute les mêmes règles sur `p5_pivots` et `zigzag_p7c`, conserve les candidats rejetés et expose leurs métriques/raisons. Toute évolution future du registry de production doit être précédée d'une inspection visuelle P8B et de tests de non-régression.
