@@ -1,13 +1,38 @@
-P5B — Pattern UI frontend-only overlay
+P6A Forward Analysis Backend overlay
 
-Files:
+ARCHITECTURE.md
 CURRENT_STATE.md
+P6A_APPLY.md
 README.md
 ROADMAP.md
-P5B_APPLY.md
-docs/CHART_PATTERN_UI.md
-frontend/src/components/market/MarketWorkspace.tsx
-frontend/src/components/market/TradingViewChart.tsx
-frontend/src/lib/patterns/pattern-ui.ts
-
-No backend files. No migrations. No package changes. No shadcn generated components overwritten.
+backend/app/api/router.py
+backend/app/api/routes/forward_analysis.py
+backend/app/contexts/README.md
+backend/app/contexts/__init__.py
+backend/app/contexts/domain.py
+backend/app/contexts/schemas.py
+backend/app/contexts/service.py
+backend/app/forward_analysis/README.md
+backend/app/forward_analysis/__init__.py
+backend/app/forward_analysis/domain.py
+backend/app/forward_analysis/engine.py
+backend/app/forward_analysis/models.py
+backend/app/forward_analysis/repository.py
+backend/app/forward_analysis/schemas.py
+backend/app/forward_analysis/service.py
+backend/app/sequences/README.md
+backend/app/sequences/__init__.py
+backend/app/sequences/domain.py
+backend/app/sequences/schemas.py
+backend/app/sequences/service.py
+backend/migrations/env.py
+backend/migrations/versions/0007_forward_analysis.py
+backend/pyproject.toml
+backend/tests/test_forward_analysis.py
+backend/tests/test_forward_analysis_api.py
+docs/05_CONTEXTS_SEQUENCES.md
+docs/07_FORWARD_ANALYSIS.md
+docs/08_STORAGE_MODEL.md
+docs/09_API_CONTRACT.md
+docs/11_TESTING_QUALITY.md
+docs/DECISIONS.md

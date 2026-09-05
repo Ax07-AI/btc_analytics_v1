@@ -108,3 +108,23 @@ Champs structurants : `candle_provenance`, `registry_version`, `values`, timesta
 Identité : `(source, symbol, timeframe, open_time, event_type, registry_version)`.
 
 Champs structurants : `event_type`, `family`, `direction`, `candle_provenance`, `payload`. Le payload contient l'evidence minimale de la règle ; le contexte analytique complet reste récupérable via le snapshot du même timestamp.
+
+## P6A — `analysis_runs`
+
+Migration `0007_forward_analysis` ajoute une persistance légère des exécutions analytiques.
+
+Champs :
+
+- `run_key` UUID lisible par API ;
+- `source`, `symbol`, `timeframe` ;
+- `engine_version` (`p6.v1`) ;
+- `query_kind` : `context`, `sequence` ou `anchors` ;
+- `definition` JSON/JSONB : snapshot de la requête causale ;
+- `horizons` JSON/JSONB ;
+- `thresholds` JSON/JSONB ;
+- versions des registries Indicators / Events / Patterns ;
+- `anchor_count` ;
+- `summary` JSON/JSONB ;
+- `created_at`.
+
+P6A ne persiste pas chaque cellule d'outcome. Les détails sont retournés par le POST `/analysis/forward` et restent recalculables tant que market data et versions de registry sont conservées.

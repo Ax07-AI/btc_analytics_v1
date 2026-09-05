@@ -1,5 +1,7 @@
 # sequences
 
-Reserved for the architecture described in `ARCHITECTURE.md`.
+Résolution déterministe de suites ordonnées d'events / transitions de patterns.
 
-No domain implementation belongs here during P1 unless `CURRENT_STATE.md` explicitly advances the project to the corresponding phase.
+L'anchor est la dernière étape. P6A utilise le chemin valide antérieur le plus proche pour éviter les duplications combinatoires.
+
+Source canonique : `docs/05_CONTEXTS_SEQUENCES.md`.

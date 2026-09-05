@@ -385,3 +385,33 @@ Pour éviter une explosion du nombre de séries TradingView, le rendu simultané
 ### Performance P5.v1
 
 Le moteur charge actuellement les bougies closes du timeframe pour construire la structure globale. Cette solution privilégie correction et déterminisme pour la première version. Le passage `1m` doit être benchmarké avant usage massif ; P9 pourra introduire une détection incrémentale/checkpointée sans modifier les contrats P5.
+
+## P6A — Context / Sequence / Forward Analysis
+
+P6A matérialise les trois couches qui étaient jusqu'ici seulement prévues :
+
+```text
+Indicators / Events / Pattern transitions
+                 ↓
+        ContextResolver (p6.v1)
+                 ├──────────────┐
+                 ↓              ↓
+            anchors      SequenceResolver
+                 └───────┬──────┘
+                         ↓
+                anchors figés
+                         ↓
+             ForwardAnalysisEngine
+                         ↓
+        outcomes + statistiques descriptives
+                         ↓
+                   analysis_runs
+```
+
+Règle de dépendance : `forward_analysis` peut lire le futur mais ne peut jamais appeler une règle qui modifie la sélection des anchors selon cet outcome.
+
+P6A est backend-only. Aucun calcul P6A canonique n'est ajouté au frontend avant P6B.
+
+### Performance
+
+La V1 privilégie la correction : le futur est lu par anchor sur un horizon borné. Les recherches massives `1m` doivent être benchmarkées avant ajout éventuel d'un mode batch SQL. Le contrat API doit rester stable si cette optimisation est introduite.

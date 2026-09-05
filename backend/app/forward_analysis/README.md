@@ -1,5 +1,7 @@
 # forward_analysis
 
-Reserved for the architecture described in `ARCHITECTURE.md`.
+Mesure descriptive du chemin du prix après une liste d'anchors déjà figée.
 
-No domain implementation belongs here during P1 unless `CURRENT_STATE.md` explicitly advances the project to the corresponding phase.
+Mesures P6A.v1 : forward return, max upside/downside, temps aux extrêmes, first-hit, censure et agrégations.
+
+Source canonique : `docs/07_FORWARD_ANALYSIS.md`.

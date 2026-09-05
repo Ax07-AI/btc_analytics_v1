@@ -130,3 +130,21 @@ La validation finale doit également inclure localement PostgreSQL réel, migrat
 ## P4
 
 Les tests couvrent : warm-up et valeurs de référence simples, propagation de provenance, crosses/seuils/breakouts, rebuild remplaçable, persistance events/snapshots et contrats API. La validation locale requiert `ruff`, `mypy`, `pytest`, `eslint`, `tsc` et `next build`.
+
+## P6A — tests Forward Analysis
+
+Les tests P6A couvrent notamment :
+
+- contexte `event + indicator + pattern transition récente` ;
+- séquence ordonnée avec fenêtre maximale ;
+- condition finale sur le dernier anchor ;
+- rendement / max upside / max downside ;
+- temps vers les extrêmes ;
+- first-hit simple ;
+- `ambiguous_same_candle` ;
+- censure de fin de série ;
+- exclusion des occurrences incomplètes des agrégations ;
+- persistance d'un `analysis_run` ;
+- contrats HTTP `/analysis/resolve` et `/analysis/forward`.
+
+Avant analyse massive en `1m`, benchmarker le temps d'exécution et le nombre d'anchors. Ne pas optimiser avant mesure.

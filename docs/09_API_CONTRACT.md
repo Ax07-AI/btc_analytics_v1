@@ -119,3 +119,105 @@ GET /api/v1/analysis/events?timeframe=1d&from=...&to=...&limit=5000
 ```
 
 `keys` peut être répété sur `/analysis/indicators` afin de réduire les valeurs retournées. `event_types` peut être répété sur `/analysis/events`. Les timestamps de filtre doivent être timezone-aware.
+
+## P6A — Context / Sequence / Forward — contrat canonique
+
+Les anciennes mentions « futur » de ces routes sont supersédées par cette section.
+
+### `POST /api/v1/analysis/resolve`
+
+Exemple :
+
+```json
+{
+  "timeframe": "1d",
+  "range": {"from": "2020-01-01T00:00:00Z", "to": "2026-09-01T00:00:00Z"},
+  "anchor": {"kind": "event", "event_type": "ema_20_cross_50_up"},
+  "conditions": [
+    {
+      "kind": "indicator",
+      "indicator_key": "rsi_14",
+      "op": "between",
+      "min_value": 50,
+      "max_value": 60
+    },
+    {
+      "kind": "pattern_transition",
+      "pattern_type": "ascending_triangle",
+      "status": "confirmed",
+      "within_previous_bars": 3,
+      "min_quality_score": 70
+    }
+  ],
+  "max_occurrences": 500
+}
+```
+
+Retour : liste d'anchors avec close de référence et evidence des conditions.
+
+### `POST /api/v1/analysis/resolve-sequence`
+
+```json
+{
+  "timeframe": "1d",
+  "steps": [
+    {"item": {"kind": "event", "event_type": "rsi_cross_50_up"}},
+    {
+      "item": {"kind": "event", "event_type": "ema_20_cross_50_up"},
+      "within_bars": 5
+    }
+  ],
+  "final_conditions": [
+    {"kind": "indicator", "indicator_key": "adx_14", "op": "gt", "value": 25}
+  ]
+}
+```
+
+L'anchor est la dernière étape.
+
+### `POST /api/v1/analysis/forward`
+
+Le body doit fournir exactement **une** source d'anchors : `context`, `sequence` ou `anchors`.
+
+```json
+{
+  "timeframe": "1d",
+  "context": {
+    "timeframe": "1d",
+    "anchor": {"kind": "event", "event_type": "ema_20_cross_50_up"},
+    "conditions": [
+      {
+        "kind": "indicator",
+        "indicator_key": "rsi_14",
+        "op": "between",
+        "min_value": 50,
+        "max_value": 60
+      }
+    ]
+  },
+  "horizons": [1, 3, 5, 10, 20],
+  "first_hit_up_pct": 2,
+  "first_hit_down_pct": 2,
+  "persist_run": true
+}
+```
+
+Retour :
+
+- `run_key` ;
+- statistiques par horizon ;
+- outcomes détaillés par occurrence ;
+- censure explicite `end_of_series` / `data_gap` ;
+- provenance future synthétique.
+
+### `GET /api/v1/analysis/runs/{run_key}`
+
+Retourne le snapshot de définition et le résumé persisté du run.
+
+### Contraintes P6A
+
+- timestamps timezone-aware ;
+- horizons 1..2000 ;
+- max 5000 occurrences ;
+- seuils first-hit fournis par paire ;
+- aucun outcome futur ne peut participer à la résolution de son anchor.

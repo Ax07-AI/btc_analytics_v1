@@ -4,132 +4,82 @@
 
 ## État global
 
-- **Phase actuelle** : `P5B — Pattern UI`.
-- **Statut** : moteur P5.v2 validé sur `1d` ; frontend P5B implémenté et à valider localement.
-- **Dernier jalon validé** : `p4-indicators-events`.
+- **Phase actuelle** : `P6A — Forward Analysis Backend`.
+- **Statut** : implémenté dans le lot P6A ; validation locale utilisateur requise avant P6B.
+- **Dernier jalon validé** : `p5-chart-patterns` (`86b4ed5`).
 - **Instrument canonique** : Binance Spot `BTCUSDC`.
 - **Backend** : FastAPI + SQLAlchemy + Alembic.
-- **Frontend** : Next.js + TypeScript + pnpm + shadcn/ui Base UI + TradingView Lightweight Charts™.
+- **Frontend** : Next.js + TypeScript + pnpm + shadcn/ui + TradingView Lightweight Charts™.
 - **Base** : PostgreSQL local via Compose.
 - **Stratégie / backtest / scanner / ML** : hors scope.
 
 ## Jalons validés
 
-### P2 — Market Data
+- P1 Bootstrap — tag `p1-bootstrap`.
+- P2 Market Data — tag `p2-market-data`.
+- P3 Market UI — validé fonctionnellement.
+- P4 Indicators & Events — tag `p4-indicators-events`.
+- P5 Chart Patterns — tag `p5-chart-patterns`; moteur P5.v2 utilisable mais encore expérimental et à recalibrer plus tard.
 
-- backfill/sync Binance ;
-- idempotence ;
-- continuité historique BTCUSDC ;
-- provenance `native` / `synthetic_proxy` ;
-- tag `p2-market-data`.
+## P6A — implémenté dans ce lot
 
-### P3 — Market UI
+### Context resolver `p6.v1`
 
-- chandeliers/volume BTCUSDC ;
-- TradingView Lightweight Charts™ ;
-- fenêtres historiques ;
-- sélection timeframe ;
-- inspection OHLC/provenance.
+Anchors : technical event P4 ou pattern transition P5.
 
-### P4 — Indicators & Events
+Conditions : valeur d'indicateur au temps T, event même bougie/récent, transition de pattern même bougie/récente, filtre `min_quality_score` P5.v2.
 
-- registry `p4.v1` ;
-- indicateurs canoniques ;
-- events techniques descriptifs ;
-- markers contextuels ;
-- UI complète des indicateurs ;
-- tag `p4-indicators-events`.
+Route : `POST /api/v1/analysis/resolve`.
 
-## Audit P5.v1
+### Sequence resolver `p6.v1`
 
-La validation visuelle a montré deux problèmes majeurs :
+- 2..10 étapes ;
+- events / pattern transitions ;
+- fenêtre `within_bars` ;
+- anchor = dernière étape ;
+- conditions finales optionnelles ;
+- politique déterministe : correspondance antérieure valide la plus proche.
 
-1. trop de figures géométriques proches/chevauchantes ;
-2. rendu TradingView illisible lorsque beaucoup de patterns sont activés.
+Route : `POST /api/v1/analysis/resolve-sequence`.
 
-L'audit du moteur P5.v1 a identifié :
+### Forward engine `p6.v1`
 
-- seuils fixes en pourcentage peu adaptés au multi-timeframe ;
-- absence de tendance préalable pour les figures de retournement ;
-- classification des trendlines trop dépendante de la pente seule ;
-- absence de contrôle de résidu/fit ;
-- breakout et invalidation trop permissifs ;
-- timeout fixe ;
-- doublons géométriques successifs.
+Mesures : forward return, max upside/downside, temps vers les extrêmes, first-hit, `ambiguous_same_candle`, censure `end_of_series`, détection `data_gap`, provenance synthétique future.
 
-## P5A — Méthodologie et backend P5.v2
+Agrégations : moyenne, médiane, min/max, P25/P75, signes des returns, excursions, first-hit.
 
-Implémenté :
-
-- registry `p5.v2` ;
-- pivots causaux `3/3` filtrés par prominence locale normalisée ATR ;
-- tendance préalable pour Double Top/Bottom et H&S/IHS ;
-- tolérances géométriques normalisées ATR ;
-- contrôle d'erreur des trendlines ;
-- largeur minimale des structures ;
-- contraction obligatoire pour triangles/wedges ;
-- stabilité de largeur pour channels/ranges ;
-- validation de l'apex des structures convergentes ;
-- confirmation par clôture + buffer ATR ;
-- `breakout_strength_atr` et `volume_ratio_20` conservés comme evidence ;
-- invalidation par réintégration de la structure ;
-- lookahead et fenêtre d'invalidation proportionnels à la durée de formation ;
-- `quality_score` géométrique 0..100 disponible dans `metadata` ;
-- déduplication causale des nouveaux candidats proches ;
-- outlines explicites pour Double Top/Bottom et H&S ;
-- aucune migration DB supplémentaire : P5.v2 cohabite avec P5.v1 via `registry_version`.
-
-Méthodologie canonique :
-
-`docs/CHART_PATTERN_METHODOLOGY.md`
-
-## Validation P5A locale
-
-Validé sur `BTCUSDC 1d` :
+Routes :
 
 ```text
-backend-check : 34 tests, Ruff/mypy verts
-registry_version : p5.v2
-pivots : 559
-patterns : 143
-transitions : 341
-confirmed : 50
-failed : 38
-invalidated : 55
-forming : 0
+POST /api/v1/analysis/forward
+GET  /api/v1/analysis/runs/{run_key}
 ```
 
-La validation quantitative ne remplace pas l'inspection visuelle des figures.
+### Stockage
 
-## P5B — Pattern UI
+Migration `0007_forward_analysis`, table `analysis_runs`.
 
-Implémenté côté frontend :
+Les runs stockent définition, versions, horizons, seuils, nombre d'anchors et résumé. Les matrices détaillées restent recalculables.
 
-- `confirmed` uniquement par défaut ;
-- seuil `quality_score >= 70` ajustable ;
-- maximum 6 overlays hors focus ;
-- liste filtrée plafonnée à 24 figures ;
-- sélection d'une figure -> focus sur une seule géométrie ;
-- zoom automatique autour de `start_time` / `end_time` ;
-- pivots constitutifs affichés automatiquement en focus ;
-- markers `confirmed` uniquement hors focus ;
-- toutes les transitions de la figure sélectionnée disponibles en focus ;
-- détail qualité / tendance préalable / breakout / métriques P5.v2 ;
-- styles distincts par état ;
-- aucune modification du moteur backend depuis le frontend.
-
-Contrat UI canonique :
-
-`docs/CHART_PATTERN_UI.md`
-
-## Validation P5B requise
+## Validation du lot P6A
 
 ```text
-make frontend-check
+make backend-install
+make migrate
+make backend-check
 ```
 
-Puis validation visuelle sur `1d`, `4h`, `1h` avant le tag `p5-chart-patterns`.
+Puis smoke test via Swagger sur `/analysis/resolve`, `/resolve-sequence`, `/forward`.
 
-## Interdictions de scope
+Commencer par `1d` avant toute analyse large sur `1m`.
 
-Ne pas introduire stratégie, backtest, scanner, position, trade, PnL, ML ou signal d'achat/vente.
+## P6B — non commencé
+
+Frontend séparé prévu après validation P6A : builder de contexte/séquence, horizons/first-hit, résultats/statistiques et navigation occurrence → chart.
+
+## Garde-fous
+
+- un anchor est résolu avant toute lecture du futur ;
+- un outcome futur ne peut jamais modifier son propre échantillon ;
+- aucune notion buy/sell/position/trade/PnL ;
+- les figures P5 restent expérimentales et filtrables par qualité.

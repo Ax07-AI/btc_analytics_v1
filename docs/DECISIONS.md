@@ -65,3 +65,15 @@ Une décision `Acceptée` peut évoluer, mais son remplacement doit être explic
 | D-033 | Les snapshots/events propagent la provenance native ou synthetic_proxy | Acceptée |
 | D-034 | P4.v1 privilégie un rebuild complet déterministe avant optimisation incrémentale | Acceptée |
 | D-035 | Le frontend ne recalcule aucun indicateur et consomme uniquement `/api/v1/analysis/*` | Acceptée |
+
+## Mise à jour P6A — Contextes, séquences et forward outcomes
+
+| ID | Décision | Statut |
+|---|---|---|
+| D-036 | Un forward outcome ne peut être calculé qu'après gel explicite de la liste d'anchors | Acceptée |
+| D-037 | Le prix de référence P6A est le close de la bougie d'anchor | Acceptée |
+| D-038 | Les horizons P6A sont exprimés en nombre de bougies | Acceptée |
+| D-039 | Les occurrences censurées restent visibles mais sont exclues des statistiques d'horizon complet | Acceptée |
+| D-040 | Un double first-hit dans la même bougie OHLC est `ambiguous_same_candle` | Acceptée |
+| D-041 | P6A persiste le run et son résumé, pas toutes les matrices détaillées d'outcomes | Acceptée |
+| D-042 | P6A.v1 utilise une politique déterministe du chemin antérieur valide le plus proche pour les séquences | Acceptée |

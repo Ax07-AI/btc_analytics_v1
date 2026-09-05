@@ -1,134 +1,171 @@
-# Forward Price Analysis
+# Forward Analysis — P6A
 
-## 1. But
+## 1. Objectif
 
-Mesurer objectivement ce que le prix a fait après un anchor déjà sélectionné.
+Mesurer objectivement la trajectoire du prix **après des anchors déjà déterminés causalement**.
 
-Cette couche répond à :
+P6A ne simule aucune position, aucune entrée/sortie et aucun PnL.
 
-> « Après ce type d'événement/contexte/séquence, quelle trajectoire de prix a été observée ? »
+Pipeline obligatoire :
 
-Elle ne répond pas à :
-
-> « Quelle stratégie aurait gagné de l'argent ? »
+```text
+context / sequence / anchors explicites
+                ↓
+         liste d'anchors figée
+                ↓
+       lecture des bougies futures
+                ↓
+     outcomes par horizon en bougies
+                ↓
+      statistiques descriptives
+```
 
 ## 2. Prix de référence
-
-Par défaut :
 
 ```text
 reference_price = close(anchor candle)
 ```
 
-Toute variante future doit être explicitement nommée et ne pas être confondue avec la référence par défaut.
+Le moteur relit la bougie canonique en base pour calculer l'outcome.
 
 ## 3. Horizons
 
-Les horizons sont exprimés en nombre de bougies du timeframe de l'anchor.
+Les horizons sont exprimés en nombre de bougies du timeframe :
 
-Exemples : `1, 3, 6, 12, 24, 48`.
+```text
+1, 3, 5, 10, 20
+```
 
-Avantage : une définition fonctionne naturellement sur 15m, 1h ou 4h sans convertir implicitement les unités.
+P6A accepte des horizons de `1` à `2000` bougies.
 
-## 4. Mesures par horizon H
+## 4. Mesures par horizon
 
 ### Forward return
 
 ```text
-(close[T+H] / close[T]) - 1
+(close[T+H] / close[T] - 1) * 100
 ```
 
-### Max upside excursion
+### Max upside
 
-Maximum des `high` de `T+1 ... T+H` relativement au prix de référence.
+```text
+(max(high[T+1..T+H]) / close[T] - 1) * 100
+```
 
-### Max downside excursion
+### Max downside
 
-Minimum des `low` de `T+1 ... T+H` relativement au prix de référence.
+```text
+(min(low[T+1..T+H]) / close[T] - 1) * 100
+```
 
-Ces termes sont volontairement neutres et évitent `favorable/adverse`, qui suppose une position.
+Le résultat est généralement négatif pour une excursion baissière.
 
-### Time to max upside
+### Temps jusqu'aux excursions
 
-Nombre de bougies entre T et la première occurrence du plus haut utilisé pour l'excursion maximale.
+- `time_to_max_upside_bars` ;
+- `time_to_max_downside_bars`.
 
-### Time to max downside
+La première occurrence de l'extrême est retenue.
 
-Nombre de bougies entre T et la première occurrence du plus bas utilisé pour l'excursion minimale.
+## 5. First-hit
 
-### First-hit
+Deux seuils optionnels peuvent être fournis en pourcentage :
 
-Pour deux seuils paramétrés, par exemple `+2%` et `-2%` :
+```text
++2 % / -2 %
+```
 
-- lequel est touché en premier ;
-- en combien de bougies ;
-- ou `none` si aucun n'est touché dans H.
+Résultat :
 
-Si high et low d'une même candle franchissent les deux seuils, l'ordre intrabougie est inconnu à partir de seules données OHLC. Le résultat doit être `ambiguous_same_candle`, pas inventé.
+- `up` ;
+- `down` ;
+- `none` ;
+- `ambiguous_same_candle`.
 
-## 5. Censure de fin de série
+Si le high et le low d'une même bougie franchissent les deux seuils, l'ordre intrabougie ne peut pas être déduit de données OHLC. P6A n'invente pas cet ordre.
 
-Une occurrence trop proche de la dernière bougie ne possède pas forcément H bougies futures.
+Les deux seuils doivent être fournis ensemble.
 
-Elle doit être :
+## 6. Censure de fin de série
 
-- incluse comme occurrence ;
-- marquée `incomplete` pour l'horizon concerné ;
-- exclue des agrégations nécessitant l'horizon complet, sauf mode explicite contraire.
+Si H bougies futures ne sont pas disponibles :
 
-## 6. Agrégations
+```text
+complete = false
+incomplete_reason = end_of_series
+```
+
+L'occurrence reste visible mais elle est exclue des statistiques nécessitant un horizon complet.
+
+## 7. Gaps futurs
+
+Même si H lignes existent après l'anchor, P6A vérifie que les timestamps de bougies sont contigus selon le timeframe Binance.
+
+En cas de trou :
+
+```text
+complete = false
+incomplete_reason = data_gap
+```
+
+La continuité synthétique P2.2 compte comme une vraie continuité temporelle mais reste traçable avec `future_contains_synthetic`.
+
+## 8. Provenance
+
+Chaque occurrence conserve :
+
+- `candle_provenance` de l'anchor ;
+- `future_contains_synthetic` pour chaque horizon.
+
+Cela permettra à P6B de comparer ou exclure les périodes utilisant le proxy historique si nécessaire.
+
+## 9. Agrégations
 
 Pour chaque horizon :
 
-- nombre d'occurrences complètes ;
-- moyenne ;
-- médiane ;
-- minimum / maximum ;
-- quantiles principaux ;
-- proportion de returns positifs / nuls / négatifs ;
-- moyenne/médiane des excursions ;
+- total d'occurrences ;
+- nombre complet / incomplet ;
+- returns positifs / nuls / négatifs ;
+- moyenne / médiane / min / max ;
+- P25 / P75 ;
+- moyenne / médiane du max upside ;
+- moyenne / médiane du max downside ;
 - distribution first-hit.
 
-Ces statistiques sont descriptives. Elles ne constituent pas une validation de stratégie.
+Seules les occurrences `complete=true` participent aux métriques numériques.
 
-## 7. Comparaison de sous-contextes
+## 10. Runs reproductibles
 
-L'outil doit permettre de comparer :
+Migration `0007_forward_analysis` ajoute `analysis_runs`.
 
-```text
-EMA cross + RSI 40..50
-vs
-EMA cross + RSI 50..60
-vs
-EMA cross + RSI 60..70
-```
+Une ligne enregistre :
 
-La comparaison doit toujours afficher le nombre d'occurrences afin d'éviter d'interpréter de très petits échantillons comme équivalents à de gros historiques.
+- définition du contexte, séquence ou anchors explicites ;
+- timeframe ;
+- horizons ;
+- seuils first-hit ;
+- versions P4/P5/P6 ;
+- nombre d'anchors ;
+- résumé statistique ;
+- timestamp du run.
 
-## 8. Baseline optionnelle
+Les outcomes détaillés restent recalculables et ne sont pas tous persistés prématurément.
 
-Une baseline descriptive peut comparer un contexte à tous les anchors possibles du même timeframe/période ou à un ensemble de référence explicitement défini.
+## 11. Performance P6A.v1
 
-Elle ne doit pas être nommée « alpha », « edge » ou « profitability » dans la V1.
+Le moteur P6A.v1 privilégie la correction et la traçabilité. Les bougies futures sont actuellement résolues par anchor avec un horizon borné.
 
-## 9. Causalité absolue
+Avant de lancer des recherches très larges sur plusieurs années de `1m`, il faudra benchmarker localement. Une optimisation batch/lateral-query pourra être introduite sans changer le contrat fonctionnel.
 
-Processus obligatoire :
+## 12. Non-objectifs
 
-```text
-1. résoudre les anchors sans voir le futur
-2. figer la liste d'anchors
-3. calculer les outcomes futurs
-4. agréger
-```
+Aucun concept :
 
-Le moteur ne peut pas supprimer une occurrence parce que son outcome est mauvais ou incomplet, sauf règle statistique explicite et rapportée.
-
-## 10. Navigation vers le chart
-
-Chaque occurrence d'un résultat doit permettre d'ouvrir le graphique :
-
-- au bon timeframe ;
-- centré autour de l'anchor ;
-- avec les events/patterns qui ont formé le contexte ;
-- avec une zone future facultative pour inspection visuelle.
+- buy/sell ;
+- trade ;
+- position ;
+- stop-loss ;
+- take-profit ;
+- PnL ;
+- stratégie ;
+- backtest.
