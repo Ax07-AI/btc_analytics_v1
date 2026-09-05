@@ -128,3 +128,43 @@ Champs :
 - `created_at`.
 
 P6A ne persiste pas chaque cellule d'outcome. Les détails sont retournés par le POST `/analysis/forward` et restent recalculables tant que market data et versions de registry sont conservées.
+
+## P7A — Context Explorer
+
+### `analysis_definitions`
+
+En-tête stable d'une définition réutilisable :
+
+- `definition_key` UUID logique ;
+- `source`, `symbol` ;
+- `name`, `description` ;
+- `query_kind`, `timeframe` ;
+- `current_revision` ;
+- `is_archived` ;
+- filiation optionnelle `parent_definition_key` / `parent_revision` ;
+- `created_at`, `updated_at`.
+
+Aucune suppression destructive n'est exposée en P7A.
+
+### `analysis_definition_revisions`
+
+Snapshot immuable de chaque révision :
+
+- `definition_key`, `revision` avec contrainte d'unicité ;
+- nom/description au moment de la révision ;
+- `query_kind`, `timeframe` ;
+- définition JSON du contexte ou de la séquence ;
+- horizons et seuils first-hit ;
+- `anchor_provenance_filter` ;
+- versions indicator/event/pattern registries ;
+- `created_at`.
+
+### Extension `analysis_runs`
+
+P7A ajoute :
+
+- `anchor_provenance_filter` avec valeur historique par défaut `all` ;
+- `saved_definition_key` nullable ;
+- `saved_definition_revision` nullable.
+
+Les runs P6 créés directement restent valides et ont simplement une filiation de définition nulle.

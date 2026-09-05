@@ -26,7 +26,13 @@ class ForwardAnalysisService:
         self.session = session
         self.symbol = symbol
 
-    def run(self, request: ForwardAnalysisRequest) -> tuple[
+    def run(
+        self,
+        request: ForwardAnalysisRequest,
+        *,
+        saved_definition_key: str | None = None,
+        saved_definition_revision: int | None = None,
+    ) -> tuple[
         str | None,
         str,
         list[ResolvedAnchor],
@@ -39,7 +45,7 @@ class ForwardAnalysisService:
             raise ValueError("first-hit requires both first_hit_up_pct and first_hit_down_pct")
 
         query_kind, anchors, definition = self._resolve_anchors(request)
-        frozen = list(anchors)
+        frozen = _filter_anchor_provenance(anchors, request.anchor_provenance_filter)
         outcomes = [self._outcome(anchor, request, horizons) for anchor in frozen]
         statistics = aggregate_outcomes(outcomes, horizons)
 
@@ -58,6 +64,9 @@ class ForwardAnalysisService:
                 },
                 anchor_count=len(frozen),
                 summary={"statistics": [asdict(item) for item in statistics]},
+                anchor_provenance_filter=request.anchor_provenance_filter,
+                saved_definition_key=saved_definition_key,
+                saved_definition_revision=saved_definition_revision,
             )
             self.session.commit()
             run_key = row.run_key
@@ -157,3 +166,17 @@ def _as_utc(value: datetime) -> datetime:
 
 def _time_key(value: datetime) -> datetime:
     return _as_utc(value).replace(tzinfo=None)
+
+
+def _filter_anchor_provenance(
+    anchors: list[ResolvedAnchor], provenance_filter: str
+) -> list[ResolvedAnchor]:
+    if provenance_filter == "all":
+        return list(anchors)
+    if provenance_filter == "native_only":
+        return [anchor for anchor in anchors if anchor.candle_provenance == "native"]
+    if provenance_filter == "synthetic_only":
+        return [
+            anchor for anchor in anchors if anchor.candle_provenance == "synthetic_proxy"
+        ]
+    raise ValueError(f"Unsupported anchor provenance filter: {provenance_filter}")

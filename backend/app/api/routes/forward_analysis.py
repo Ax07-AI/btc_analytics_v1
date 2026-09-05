@@ -12,6 +12,7 @@ from app.contexts.schemas import (
 from app.contexts.service import CONTEXT_ENGINE_VERSION, ContextResolver
 from app.core.config import Settings, get_settings
 from app.db.session import get_db_session
+from app.forward_analysis.domain import AnchorOutcome, HorizonStatistics
 from app.forward_analysis.engine import FORWARD_ENGINE_VERSION
 from app.forward_analysis.repository import AnalysisRunRepository
 from app.forward_analysis.schemas import (
@@ -116,13 +117,64 @@ def forward_analysis(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
+    return build_forward_response(
+        payload=payload,
+        symbol=settings.symbol,
+        run_key=run_key,
+        query_kind=query_kind,
+        anchor_count=len(anchors),
+        outcomes=outcomes,
+        statistics=statistics,
+    )
+
+
+@router.get("/runs/{run_key}", response_model=AnalysisRunResponse)
+def get_run(
+    run_key: str,
+    session: Annotated[Session, Depends(get_db_session)],
+) -> AnalysisRunResponse:
+    row = AnalysisRunRepository(session).get(run_key)
+    if row is None:
+        raise HTTPException(status_code=404, detail="Analysis run not found")
+    return AnalysisRunResponse(
+        run_key=row.run_key,
+        source=row.source,
+        symbol=row.symbol,
+        timeframe=row.timeframe,
+        engine_version=row.engine_version,
+        query_kind=row.query_kind,
+        definition=row.definition,
+        horizons=row.horizons,
+        thresholds=row.thresholds,
+        indicator_registry_version=row.indicator_registry_version,
+        event_registry_version=row.event_registry_version,
+        pattern_registry_version=row.pattern_registry_version,
+        anchor_provenance_filter=row.anchor_provenance_filter,
+        saved_definition_key=row.saved_definition_key,
+        saved_definition_revision=row.saved_definition_revision,
+        anchor_count=row.anchor_count,
+        summary=row.summary,
+        created_at=row.created_at,
+    )
+
+
+def build_forward_response(
+    *,
+    payload: ForwardAnalysisRequest,
+    symbol: str,
+    run_key: str | None,
+    query_kind: str,
+    anchor_count: int,
+    outcomes: list[AnchorOutcome],
+    statistics: list[HorizonStatistics],
+) -> ForwardAnalysisResponse:
     return ForwardAnalysisResponse(
         run_key=run_key,
-        symbol=settings.symbol,
+        symbol=symbol,
         timeframe=payload.timeframe,
         engine_version=FORWARD_ENGINE_VERSION,
         query_kind=query_kind,
-        anchor_count=len(anchors),
+        anchor_count=anchor_count,
         horizons=sorted(set(payload.horizons)),
         statistics=[
             HorizonStatisticsResponse(
@@ -157,31 +209,4 @@ def forward_analysis(
             )
             for row in outcomes
         ],
-    )
-
-
-@router.get("/runs/{run_key}", response_model=AnalysisRunResponse)
-def get_run(
-    run_key: str,
-    session: Annotated[Session, Depends(get_db_session)],
-) -> AnalysisRunResponse:
-    row = AnalysisRunRepository(session).get(run_key)
-    if row is None:
-        raise HTTPException(status_code=404, detail="Analysis run not found")
-    return AnalysisRunResponse(
-        run_key=row.run_key,
-        source=row.source,
-        symbol=row.symbol,
-        timeframe=row.timeframe,
-        engine_version=row.engine_version,
-        query_kind=row.query_kind,
-        definition=row.definition,
-        horizons=row.horizons,
-        thresholds=row.thresholds,
-        indicator_registry_version=row.indicator_registry_version,
-        event_registry_version=row.event_registry_version,
-        pattern_registry_version=row.pattern_registry_version,
-        anchor_count=row.anchor_count,
-        summary=row.summary,
-        created_at=row.created_at,
     )

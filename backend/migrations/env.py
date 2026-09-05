@@ -6,6 +6,7 @@ from sqlalchemy import engine_from_config, pool
 from app.core.config import get_settings
 from app.db.base import Base
 from app.events import models as event_models  # noqa: F401
+from app.explorer import models as explorer_models  # noqa: F401
 from app.forward_analysis import models as forward_analysis_models  # noqa: F401
 from app.indicators import models as indicator_models  # noqa: F401
 from app.market_data import models as market_data_models  # noqa: F401

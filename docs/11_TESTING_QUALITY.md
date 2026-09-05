@@ -148,3 +148,21 @@ Les tests P6A couvrent notamment :
 - contrats HTTP `/analysis/resolve` et `/analysis/forward`.
 
 Avant analyse massive en `1m`, benchmarker le temps d'exécution et le nombre d'anchors. Ne pas optimiser avant mesure.
+
+## P7A — tests spécifiques
+
+Le lot ajoute des tests pour :
+
+- création d'une définition et révision 1 ;
+- création d'une nouvelle révision ;
+- détection d'un conflit `expected_revision` ;
+- duplication depuis une révision historique et filiation ;
+- archivage et interdiction de réviser une définition archivée ;
+- filtre `native_only` appliqué aux anchors avant forward ;
+- persistance du filtre de provenance dans `analysis_runs` ;
+- exécution API d'une révision sauvegardée et liaison run ↔ définition ;
+- listing des runs ;
+- comparaison sur intersection d'horizons et warnings de compatibilité ;
+- cycle migration `0008 → 0007 → 0008`.
+
+Baseline reconstruite P7A : 45 tests pytest PASS.

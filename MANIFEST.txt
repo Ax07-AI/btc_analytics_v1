@@ -1,27 +1,28 @@
-P6B — Forward Analysis Frontend
-Base attendue : p6a-forward-analysis-backend (43e1b79)
-Scope : frontend + documentation uniquement
-Backend : aucun fichier
-Migration : aucune
+P7A — Context Explorer Backend
 
-Fichiers :
-- frontend/src/components/analysis/ForwardAnalysisPanel.tsx
-- frontend/src/components/market/MarketWorkspace.tsx
-- frontend/src/lib/forward-analysis/api.ts
-- frontend/src/lib/forward-analysis/types.ts
+Root/docs:
 - CURRENT_STATE.md
 - ROADMAP.md
-- docs/10_FRONTEND.md
-- P6B_APPLY.md
-- MANIFEST.txt
+- ARCHITECTURE.md
+- P7A_APPLY.md
+- docs/08_STORAGE_MODEL.md
+- docs/09_API_CONTRACT.md
+- docs/11_TESTING_QUALITY.md
+- docs/12_CONTEXT_EXPLORER.md
 
-Contrôles effectués dans l'environnement de génération :
-- TypeScript isolé strict sur les nouveaux fichiers P6B : PASS
-- noUnusedLocals / noUnusedParameters sur les nouveaux fichiers : PASS
-- parsing/transpilation TSX des fichiers modifiés : PASS
-- diff MarketWorkspace vs P5B : import + montage du panneau uniquement
-- présence de fichier backend dans le lot : NON
+Backend:
+- backend/app/api/router.py
+- backend/app/api/routes/context_explorer.py
+- backend/app/api/routes/forward_analysis.py
+- backend/app/explorer/*
+- backend/app/forward_analysis/models.py
+- backend/app/forward_analysis/repository.py
+- backend/app/forward_analysis/schemas.py
+- backend/app/forward_analysis/service.py
+- backend/migrations/env.py
+- backend/migrations/versions/0008_context_explorer.py
+- backend/tests/test_context_explorer.py
+- backend/tests/test_context_explorer_api.py
 
-Validation définitive à exécuter dans le dépôt utilisateur :
-- make frontend-check
-- smoke tests P6B décrits dans P6B_APPLY.md
+No frontend files.
+No dependency changes.

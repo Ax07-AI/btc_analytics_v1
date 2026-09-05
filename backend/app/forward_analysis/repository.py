@@ -26,6 +26,9 @@ class AnalysisRunRepository:
         thresholds: dict[str, float | None],
         anchor_count: int,
         summary: dict[str, object],
+        anchor_provenance_filter: str = "all",
+        saved_definition_key: str | None = None,
+        saved_definition_revision: int | None = None,
     ) -> AnalysisRun:
         row = AnalysisRun(
             run_key=str(uuid4()),
@@ -40,6 +43,9 @@ class AnalysisRunRepository:
             indicator_registry_version=REGISTRY_VERSION,
             event_registry_version=EVENT_REGISTRY_VERSION,
             pattern_registry_version=PATTERN_REGISTRY_VERSION,
+            anchor_provenance_filter=anchor_provenance_filter,
+            saved_definition_key=saved_definition_key,
+            saved_definition_revision=saved_definition_revision,
             anchor_count=anchor_count,
             summary=summary,
         )
@@ -49,3 +55,36 @@ class AnalysisRunRepository:
 
     def get(self, run_key: str) -> AnalysisRun | None:
         return self.session.scalar(select(AnalysisRun).where(AnalysisRun.run_key == run_key))
+
+    def list(
+        self,
+        *,
+        symbol: str,
+        timeframe: str | None = None,
+        query_kind: str | None = None,
+        saved_definition_key: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[int, list[AnalysisRun]]:
+        from sqlalchemy import func
+
+        conditions = [AnalysisRun.symbol == symbol]
+        if timeframe is not None:
+            conditions.append(AnalysisRun.timeframe == timeframe)
+        if query_kind is not None:
+            conditions.append(AnalysisRun.query_kind == query_kind)
+        if saved_definition_key is not None:
+            conditions.append(AnalysisRun.saved_definition_key == saved_definition_key)
+        total = self.session.scalar(
+            select(func.count()).select_from(AnalysisRun).where(*conditions)
+        )
+        rows = list(
+            self.session.scalars(
+                select(AnalysisRun)
+                .where(*conditions)
+                .order_by(AnalysisRun.created_at.desc())
+                .limit(limit)
+                .offset(offset)
+            )
+        )
+        return int(total or 0), rows

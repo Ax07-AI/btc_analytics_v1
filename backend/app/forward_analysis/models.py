@@ -13,6 +13,7 @@ class AnalysisRun(Base):
     __tablename__ = "analysis_runs"
     __table_args__ = (
         Index("ix_analysis_runs_lookup", "symbol", "timeframe", "created_at"),
+        Index("ix_analysis_runs_saved_definition", "saved_definition_key", "created_at"),
     )
 
     id: Mapped[int] = mapped_column(
@@ -30,6 +31,11 @@ class AnalysisRun(Base):
     indicator_registry_version: Mapped[str] = mapped_column(String(32), nullable=False)
     event_registry_version: Mapped[str] = mapped_column(String(32), nullable=False)
     pattern_registry_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    anchor_provenance_filter: Mapped[str] = mapped_column(
+        String(24), nullable=False, default="all"
+    )
+    saved_definition_key: Mapped[str | None] = mapped_column(String(36), nullable=True)
+    saved_definition_revision: Mapped[int | None] = mapped_column(Integer, nullable=True)
     anchor_count: Mapped[int] = mapped_column(Integer, nullable=False)
     summary: Mapped[dict[str, object]] = mapped_column(JSON_TYPE, nullable=False)
     created_at: Mapped[datetime] = mapped_column(

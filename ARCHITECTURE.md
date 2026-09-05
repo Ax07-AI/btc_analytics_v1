@@ -126,6 +126,19 @@ Responsabilités :
 
 Cette couche ne peut pas modifier la sélection des anchors en fonction des résultats futurs.
 
+### `explorer`
+
+Responsabilités P7A :
+
+- sauvegarder les définitions analytiques réutilisables ;
+- versionner les définitions par révisions immuables ;
+- dupliquer et archiver sans perdre l'historique ;
+- exécuter une révision via le moteur P6 existant ;
+- relier les runs persistés à la définition/révision source ;
+- comparer descriptivement plusieurs runs sur leurs horizons communs.
+
+`explorer` orchestre des contrats P6 mais ne recalcule ni indicateurs, ni événements, ni patterns, ni outcomes.
+
 ### `api`
 
 Responsabilités :
@@ -257,6 +270,7 @@ Cette arborescence est maintenant matérialisée. P2 implémente réellement `ma
 │   │   ├── contexts/
 │   │   ├── sequences/
 │   │   ├── forward_analysis/
+│   │   ├── explorer/
 │   │   └── persistence/
 │   └── tests/
 ├── frontend/

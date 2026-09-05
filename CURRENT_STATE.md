@@ -4,9 +4,9 @@
 
 ## État global
 
-- **Phase actuelle** : `P6B — Forward Analysis Frontend`.
-- **Statut** : implémenté dans le lot P6B ; validation locale utilisateur requise avant commit/tag.
-- **Dernier jalon validé** : `p6a-forward-analysis-backend` (`43e1b79`).
+- **Phase actuelle** : `P7A — Context Explorer Backend`.
+- **Statut** : implémenté dans le lot P7A ; validation locale utilisateur requise avant commit/tag.
+- **Dernier jalon validé** : `p6b-forward-analysis-frontend` (`e14d74c`).
 - **Instrument canonique** : Binance Spot `BTCUSDC`.
 - **Backend** : FastAPI + SQLAlchemy + Alembic.
 - **Frontend** : Next.js + TypeScript + pnpm + shadcn/ui + TradingView Lightweight Charts™.
@@ -19,91 +19,130 @@
 - P2 Market Data — tag `p2-market-data`.
 - P3 Market UI — validé fonctionnellement.
 - P4 Indicators & Events — tag `p4-indicators-events`.
-- P5 Chart Patterns — tag `p5-chart-patterns`; moteur P5.v2 utilisable mais encore expérimental et à recalibrer plus tard.
+- P5 Chart Patterns — tag `p5-chart-patterns`; moteur P5.v2 utilisable mais expérimental et à recalibrer plus tard.
 - P6A Forward Analysis Backend — tag `p6a-forward-analysis-backend` (`43e1b79`).
+- P6B Forward Analysis Frontend — tag `p6b-forward-analysis-frontend` (`e14d74c`).
 
-## P6A — backend validé
+## P6 — analytique validée
 
-### Context resolver `p6.v1`
+### Context / Sequence
 
-Anchors : technical event P4 ou pattern transition P5.
+- context resolver `p6.v1` ;
+- sequence resolver `p6.v1` ;
+- anchors figés avant toute lecture future ;
+- technical events + pattern transitions + conditions indicateurs/events/patterns.
 
-Conditions : valeur d'indicateur au temps T, event même bougie/récent, transition de pattern même bougie/récente, filtre `min_quality_score` P5.v2.
+### Forward Analysis
 
-Route : `POST /api/v1/analysis/resolve`.
-
-### Sequence resolver `p6.v1`
-
-- 2..10 étapes ;
-- events / pattern transitions ;
-- fenêtre `within_bars` ;
-- anchor = dernière étape ;
-- conditions finales optionnelles ;
-- politique déterministe : correspondance antérieure valide la plus proche.
-
-Route : `POST /api/v1/analysis/resolve-sequence`.
-
-### Forward engine `p6.v1`
-
-Mesures : forward return, max upside/downside, temps vers les extrêmes, first-hit, `ambiguous_same_candle`, censure `end_of_series`, détection `data_gap`, provenance synthétique future.
-
-Agrégations : moyenne, médiane, min/max, P25/P75, signes des returns, excursions, first-hit.
-
-Routes :
-
-```text
-POST /api/v1/analysis/forward
-GET  /api/v1/analysis/runs/{run_key}
-```
-
-Validation locale finale P6A : Ruff PASS, mypy PASS sur 70 sources, 40 tests PASS. Smoke tests réels validés sur contexte, persistance, censure, séquence et forward séquence.
-
-## P6B — implémenté dans ce lot
-
-### Forward Analysis Explorer
-
-Nouveau panneau sous le workspace marché :
-
-- mode `Contexte` : anchor event/pattern + conditions indicateur/event/pattern ;
-- mode `Séquence` : 2..10 étapes côté contrat, fenêtre `within_bars`, conditions finales ;
-- plage temporelle optionnelle ;
-- horizons configurables ;
-- seuils first-hit haut/bas ;
-- persistance du résumé du run optionnelle ;
-- réutilisation des registries déjà chargés par `MarketWorkspace` ;
-- aucun calcul technique dans le navigateur.
-
-### Résultats
-
-- `n` et garde-fou échantillon faible ;
-- moyenne + médiane + P25/P75 ;
+- horizons multi-bougies ;
+- forward return ;
 - excursions haute/basse ;
-- first-hit haut/bas/ambigu/aucun ;
-- nombre de séries censurées ;
-- provenance `native` / `synthetic_proxy` ;
-- tableau occurrence par occurrence pour l'horizon sélectionné ;
-- run key visible si `persist_run=true`.
+- temps vers les extrêmes ;
+- first-hit et `ambiguous_same_candle` ;
+- censure `end_of_series` ;
+- détection `data_gap` ;
+- `future_contains_synthetic` ;
+- agrégats moyenne/médiane/P25/P75 ;
+- `analysis_runs` persistés.
 
-L'UI utilise le libellé **excursion basse** : la valeur peut être positive si le plus bas futur reste au-dessus du close de référence.
+Validation locale P6A : Ruff PASS, mypy PASS sur 70 sources, 40 tests PASS, smoke tests réels contexte/séquence/censure/persistance PASS.
 
-## Validation P6B
+### P6B
 
-```text
-make frontend-check
-```
-
-Puis smoke tests `1d` documentés dans `P6B_APPLY.md` :
+Le frontend expose un builder contexte/séquence et les résultats forward. Smoke tests réels validés :
 
 ```text
-Contexte EMA20/50↑ + RSI14 50..60 : n attendu = 5
-Séquence RSI50↑ → EMA20/50↑ <=20 bars : n attendu = 22
+Contexte EMA20/50↑ + RSI14 50..60 : n = 5
+Séquence RSI50↑ → EMA20/50↑ <=20 bars : n = 22
 H20 séquence : 21 complètes / 22, dernier anchor censuré
 ```
 
+## P7A — Context Explorer Backend
+
+### Définitions sauvegardées
+
+P7A introduit `analysis_definitions` et `analysis_definition_revisions`.
+
+Une définition sauvegardée contient :
+
+- nom / description ;
+- timeframe ;
+- contexte OU séquence ;
+- horizons ;
+- seuils first-hit ;
+- filtre de provenance d'anchor ;
+- versions des registries au moment de la révision.
+
+Toute modification crée une nouvelle révision immuable. `expected_revision` protège contre les écrasements concurrents.
+
+### Duplication / archivage
+
+- duplication depuis une révision courante ou historique ;
+- filiation `parent_definition_key` + `parent_revision` ;
+- archivage réversible ;
+- aucune suppression destructive en P7A ;
+- une définition archivée ne peut pas être révisée tant qu'elle reste archivée.
+
+### Provenance
+
+Le filtre P7A v1 porte sur la provenance de l'anchor :
+
+```text
+all
+native_only
+synthetic_only
+```
+
+Il est appliqué après résolution causale des anchors et avant calcul forward. `future_contains_synthetic` reste une mesure P6 distincte et n'est pas requalifiée en censure.
+
+### Runs et comparaison
+
+Un run exécuté depuis une définition stocke :
+
+```text
+saved_definition_key
+saved_definition_revision
+anchor_provenance_filter
+```
+
+P7A ajoute aussi :
+
+- listing paginé des runs ;
+- comparaison de 2..8 runs ;
+- intersection des horizons ;
+- alignement des statistiques descriptives ;
+- warnings si timeframe, query kind, versions moteur/registries ou provenance diffèrent.
+
+Aucun classement de « meilleur contexte » n'est produit.
+
+### Routes P7A
+
+```text
+POST /api/v1/analysis/definitions
+GET  /api/v1/analysis/definitions
+GET  /api/v1/analysis/definitions/{definition_key}
+PUT  /api/v1/analysis/definitions/{definition_key}
+GET  /api/v1/analysis/definitions/{definition_key}/revisions
+POST /api/v1/analysis/definitions/{definition_key}/duplicate
+POST /api/v1/analysis/definitions/{definition_key}/archive
+POST /api/v1/analysis/definitions/{definition_key}/run
+GET  /api/v1/analysis/runs
+POST /api/v1/analysis/compare-runs
+```
+
+Migration : `0008_context_explorer`.
+
+Validation du lot reconstruit : 45 tests PASS, compileall PASS, migration `0001→0008→0007→0008` PASS. Ruff/mypy restent à valider dans l'environnement local utilisateur.
+
+## Prochaine étape après validation P7A
+
+`P7B — Context Explorer Frontend`, lot frontend séparé : bibliothèque de définitions, historique des révisions, duplication, archivage, lancement d'une révision et comparaison visuelle des runs.
+
 ## Garde-fous
 
-- un anchor est résolu avant toute lecture du futur ;
-- un outcome futur ne peut jamais modifier son propre échantillon ;
-- aucune notion buy/sell/position/trade/PnL ;
-- les figures P5 restent expérimentales et filtrables par qualité ;
-- P6B ne contient aucun fichier backend ni migration.
+- une définition est un contrat réutilisable, pas un résultat ;
+- un run est une exécution immuable, pas une définition ;
+- aucune information future n'entre dans la sélection d'un anchor ;
+- aucun buy/sell/position/trade/PnL ;
+- les figures P5 restent expérimentales ;
+- P7A ne contient aucun fichier frontend.

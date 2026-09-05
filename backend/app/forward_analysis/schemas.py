@@ -25,6 +25,7 @@ class ForwardAnalysisRequest(BaseModel):
     first_hit_up_pct: float | None = Field(default=None, gt=0, le=100)
     first_hit_down_pct: float | None = Field(default=None, gt=0, le=100)
     persist_run: bool = True
+    anchor_provenance_filter: Literal["all", "native_only", "synthetic_only"] = "all"
 
 
 class HorizonOutcomeResponse(BaseModel):
@@ -96,6 +97,9 @@ class AnalysisRunResponse(BaseModel):
     indicator_registry_version: str
     event_registry_version: str
     pattern_registry_version: str
+    anchor_provenance_filter: str
+    saved_definition_key: str | None
+    saved_definition_revision: int | None
     anchor_count: int
     summary: dict[str, object]
     created_at: datetime

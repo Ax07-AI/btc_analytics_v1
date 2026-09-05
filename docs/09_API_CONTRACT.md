@@ -221,3 +221,50 @@ Retourne le snapshot de définition et le résumé persisté du run.
 - max 5000 occurrences ;
 - seuils first-hit fournis par paire ;
 - aucun outcome futur ne peut participer à la résolution de son anchor.
+
+## P7A — Context Explorer API
+
+### Définitions
+
+```text
+POST /api/v1/analysis/definitions
+GET  /api/v1/analysis/definitions
+GET  /api/v1/analysis/definitions/{definition_key}
+PUT  /api/v1/analysis/definitions/{definition_key}
+GET  /api/v1/analysis/definitions/{definition_key}/revisions
+POST /api/v1/analysis/definitions/{definition_key}/duplicate
+POST /api/v1/analysis/definitions/{definition_key}/archive
+POST /api/v1/analysis/definitions/{definition_key}/run
+```
+
+Le PUT est un **append de révision**, pas un remplacement destructif. Le client fournit `expected_revision`; une divergence retourne HTTP 409.
+
+Le `run` peut cibler une révision historique. S'il persiste le résultat, `analysis_runs` conserve la clé et la révision source.
+
+### Listing de runs
+
+```text
+GET /api/v1/analysis/runs
+```
+
+Filtres : `timeframe`, `query_kind`, `saved_definition_key`, `limit`, `offset`.
+
+### Comparaison
+
+```text
+POST /api/v1/analysis/compare-runs
+```
+
+Entrée : 2..8 `run_key` uniques.
+
+Sortie : horizons communs, métadonnées des runs, statistiques alignées et warnings de compatibilité. L'API ne produit aucun score ni classement de performance.
+
+### Provenance
+
+`ForwardAnalysisRequest` accepte désormais :
+
+```text
+anchor_provenance_filter = all | native_only | synthetic_only
+```
+
+La valeur par défaut `all` préserve totalement le comportement P6B existant.
