@@ -4,109 +4,132 @@
 
 ## État global
 
-- **Phase actuelle** : `P4 — Indicators & Events`.
-- **Statut** : calculs P4.v1 implémentés ; P4.3 complète l'exposition frontend des indicateurs avant P5.
-- **Dernier jalon validé** : `p3-market-ui` ; le tag P4 doit être posé/déplacé après validation locale de P4.3.
+- **Phase actuelle** : `P5B — Pattern UI`.
+- **Statut** : moteur P5.v2 validé sur `1d` ; frontend P5B implémenté et à valider localement.
+- **Dernier jalon validé** : `p4-indicators-events`.
 - **Instrument canonique** : Binance Spot `BTCUSDC`.
 - **Backend** : FastAPI + SQLAlchemy + Alembic.
 - **Frontend** : Next.js + TypeScript + pnpm + shadcn/ui Base UI + TradingView Lightweight Charts™.
 - **Base** : PostgreSQL local via Compose.
-- **Patterns / contextes / séquences / forward analysis** : non implémentés volontairement.
+- **Stratégie / backtest / scanner / ML** : hors scope.
 
 ## Jalons validés
 
 ### P2 — Market Data
 
-- backfill et sync Binance ;
+- backfill/sync Binance ;
 - idempotence ;
-- intégrité/gaps ;
-- continuité historique contrôlée ;
+- continuité historique BTCUSDC ;
 - provenance `native` / `synthetic_proxy` ;
-- proxy `BTCBUSD` pour le trou historique ;
-- tag : `p2-market-data`.
+- tag `p2-market-data`.
 
 ### P3 — Market UI
 
-- chandeliers BTCUSDC réels ;
-- volume ;
-- sélection timeframe ;
-- chargement historique par fenêtres ;
-- inspection OHLC/provenance ;
+- chandeliers/volume BTCUSDC ;
 - TradingView Lightweight Charts™ ;
-- shadcn/ui ;
-- tag : `p3-market-ui`.
+- fenêtres historiques ;
+- sélection timeframe ;
+- inspection OHLC/provenance.
 
-## P4 — Indicators & Events
+### P4 — Indicators & Events
 
-### Backend P4.v1
+- registry `p4.v1` ;
+- indicateurs canoniques ;
+- events techniques descriptifs ;
+- markers contextuels ;
+- UI complète des indicateurs ;
+- tag `p4-indicators-events`.
 
-Registry versionné avec :
+## Audit P5.v1
 
-- SMA 20/50/100/200 ;
-- EMA 9/20/50/100/200 ;
-- RSI14 + delta ;
-- Stoch RSI 14/14/3/3 ;
-- ROC12 ;
-- MACD 12/26/9 ;
-- ATR14 + ATR% ;
-- Bollinger 20/2 + width/position ;
-- ADX14, +DI, -DI ;
-- Volume SMA20 + ratio ;
-- OBV ;
-- MFI14 ;
-- CMF20 ;
-- rolling VWAP20 ;
-- Donchian20 précédent ;
-- rolling highs/lows 20/50/100 ;
-- distances et slopes dérivées.
+La validation visuelle a montré deux problèmes majeurs :
 
-Les valeurs sont calculées uniquement sur bougies closes. Les warm-ups sont `null` et ne sont jamais remplis avec des données futures.
+1. trop de figures géométriques proches/chevauchantes ;
+2. rendu TradingView illisible lorsque beaucoup de patterns sont activés.
 
-Events P4.v1 : crosses EMA, prix/EMA200, RSI, MACD, ROC, ADX/DMI, Bollinger, Donchian, volume spike et MFI. Un event reste descriptif : aucune décision d'achat/vente.
+L'audit du moteur P5.v1 a identifié :
 
-### UI P4.3
+- seuils fixes en pourcentage peu adaptés au multi-timeframe ;
+- absence de tendance préalable pour les figures de retournement ;
+- classification des trendlines trop dépendante de la pente seule ;
+- absence de contrôle de résidu/fit ;
+- breakout et invalidation trop permissifs ;
+- timeout fixe ;
+- doublons géométriques successifs.
 
-Le frontend lit les registries `/analysis/indicators/registry` et `/analysis/events/registry` afin de conserver les libellés/familles canoniques côté backend.
+## P5A — Méthodologie et backend P5.v2
 
-Contrôles disponibles :
+Implémenté :
 
-- **Tendance** : SMA20/50/100/200, EMA9/20/50/100/200 ;
-- **Momentum** : RSI, Stoch RSI K/D, ROC, MACD/signal/histogramme ;
-- **Volatilité** : ATR, Bollinger upper/mid/lower ;
-- **Force** : ADX, +DI, -DI ;
-- **Volume** : volume brut, SMA20 volume, ratio volume, OBV, MFI, CMF, rolling VWAP20 ;
-- **Structure** : Donchian upper/lower, previous highs/lows 20/50/100.
+- registry `p5.v2` ;
+- pivots causaux `3/3` filtrés par prominence locale normalisée ATR ;
+- tendance préalable pour Double Top/Bottom et H&S/IHS ;
+- tolérances géométriques normalisées ATR ;
+- contrôle d'erreur des trendlines ;
+- largeur minimale des structures ;
+- contraction obligatoire pour triangles/wedges ;
+- stabilité de largeur pour channels/ranges ;
+- validation de l'apex des structures convergentes ;
+- confirmation par clôture + buffer ATR ;
+- `breakout_strength_atr` et `volume_ratio_20` conservés comme evidence ;
+- invalidation par réintégration de la structure ;
+- lookahead et fenêtre d'invalidation proportionnels à la durée de formation ;
+- `quality_score` géométrique 0..100 disponible dans `metadata` ;
+- déduplication causale des nouveaux candidats proches ;
+- outlines explicites pour Double Top/Bottom et H&S ;
+- aucune migration DB supplémentaire : P5.v2 cohabite avec P5.v1 via `registry_version`.
 
-Les métriques dérivées restent inspectables sous le chart : ATR%, BB width/position, Donchian position, volume ratio, distances EMA, slopes EMA et distances au high/low.
+Méthodologie canonique :
 
-Les panes TradingView sont créés à la demande. Un changement de série réhydrate immédiatement le chart et restaure la plage visible afin d'éviter le bug d'écran noir et la perte de zoom.
+`docs/CHART_PATTERN_METHODOLOGY.md`
 
-Les markers sont contextuels : un type d'event n'est proposé que si les séries nécessaires à son interprétation sont actives. P4.3 couvre désormais EMA, RSI, MACD, ROC, ADX/DMI, Bollinger, Donchian, volume et MFI.
+## Validation P5A locale
 
-## Migration attendue
+Validé sur `BTCUSDC 1d` :
 
 ```text
-0005_indicators_events
+backend-check : 34 tests, Ruff/mypy verts
+registry_version : p5.v2
+pivots : 559
+patterns : 143
+transitions : 341
+confirmed : 50
+failed : 38
+invalidated : 55
+forming : 0
 ```
 
-P4.3 n'ajoute aucune migration.
+La validation quantitative ne remplace pas l'inspection visuelle des figures.
 
-## Validation locale requise
+## P5B — Pattern UI
+
+Implémenté côté frontend :
+
+- `confirmed` uniquement par défaut ;
+- seuil `quality_score >= 70` ajustable ;
+- maximum 6 overlays hors focus ;
+- liste filtrée plafonnée à 24 figures ;
+- sélection d'une figure -> focus sur une seule géométrie ;
+- zoom automatique autour de `start_time` / `end_time` ;
+- pivots constitutifs affichés automatiquement en focus ;
+- markers `confirmed` uniquement hors focus ;
+- toutes les transitions de la figure sélectionnée disponibles en focus ;
+- détail qualité / tendance préalable / breakout / métriques P5.v2 ;
+- styles distincts par état ;
+- aucune modification du moteur backend depuis le frontend.
+
+Contrat UI canonique :
+
+`docs/CHART_PATTERN_UI.md`
+
+## Validation P5B requise
 
 ```text
 make frontend-check
 ```
 
-Puis lancer backend + frontend et vérifier les toggles, panes, markers et conservation du zoom sur un timeframe déjà calculé, idéalement `1d`.
-
-## Limite consciente P4.v1
-
-Le calcul est actuellement un **rebuild déterministe complet par timeframe**. Ne pas lancer automatiquement plusieurs millions de bougies `1m` avant benchmark local de temps et de taille PostgreSQL. Le checkpoint/incrémental exact sera ajouté si les mesures l'exigent.
-
-## Prochaine phase après validation
-
-`P5 — Chart Patterns` : pivots/swing points puis premières figures chartistes causales et explicables.
+Puis validation visuelle sur `1d`, `4h`, `1h` avant le tag `p5-chart-patterns`.
 
 ## Interdictions de scope
 
-Ne pas introduire : stratégie, backtest, scanner, position, trade, PnL, ML ou signal d'achat/vente.
+Ne pas introduire stratégie, backtest, scanner, position, trade, PnL, ML ou signal d'achat/vente.

@@ -8,6 +8,7 @@ import {
   CrosshairMode,
   HistogramSeries,
   LineSeries,
+  LineStyle,
   type CandlestickData,
   type HistogramData,
   type IChartApi,
@@ -27,14 +28,23 @@ import {
 } from "@/lib/analysis/indicator-ui";
 import type { IndicatorSnapshot, TechnicalEvent } from "@/lib/analysis/types";
 import type { MarketCandle } from "@/lib/market/types";
+import { PATTERN_STATUS_COLORS } from "@/lib/patterns/pattern-ui";
+import type { ChartPattern, PatternPivot, PatternTransition } from "@/lib/patterns/types";
 
 type TradingViewChartProps = {
   candles: MarketCandle[];
   indicators: IndicatorSnapshot[];
   events: TechnicalEvent[];
+  patterns: ChartPattern[];
+  pivots: PatternPivot[];
+  patternTransitions: PatternTransition[];
+  selectedPattern: ChartPattern | null;
   timeframe: string;
   enabledSeries: ReadonlySet<string>;
   showEvents: boolean;
+  showPatterns: boolean;
+  showPatternMarkers: boolean;
+  showPivots: boolean;
   onHoverCandle?: (candle: MarketCandle | null) => void;
 };
 
@@ -45,12 +55,16 @@ type ChartBundle = {
   histogramSeries: Map<string, ISeriesApi<"Histogram">>;
   rawVolumeSeries: ISeriesApi<"Histogram"> | null;
   markerApi: ISeriesMarkersPluginApi<Time> | null;
+  patternSeries: ISeriesApi<"Line">[];
 };
 
 type ChartDataRef = {
   candles: MarketCandle[];
   indicators: IndicatorSnapshot[];
   events: TechnicalEvent[];
+  patterns: ChartPattern[];
+  pivots: PatternPivot[];
+  patternTransitions: PatternTransition[];
 };
 
 type VisibleRange = ReturnType<ReturnType<IChartApi["timeScale"]>["getVisibleRange"]>;
@@ -165,13 +179,30 @@ function hydrateBundle(
   }
 
   if (bundle.markerApi) {
-    const markers: SeriesMarker<Time>[] = data.events.map((event) => ({
+    const eventMarkers: SeriesMarker<Time>[] = data.events.map((event) => ({
       time: toTimestamp(event.open_time),
       position: event.marker_position,
       shape: event.marker_shape,
       color: markerColor(event.direction),
       text: event.marker_text,
     }));
+    const transitionMarkers: SeriesMarker<Time>[] = data.patternTransitions.map((transition) => ({
+      time: toTimestamp(transition.occurred_at),
+      position: transition.status === "confirmed" ? "belowBar" : "aboveBar",
+      shape: "square",
+      color: PATTERN_STATUS_COLORS[transition.status],
+      text: `${transition.label} · ${transition.status}`,
+    }));
+    const pivotMarkers: SeriesMarker<Time>[] = data.pivots.map((pivot) => ({
+      time: toTimestamp(pivot.pivot_time),
+      position: pivot.kind === "high" ? "aboveBar" : "belowBar",
+      shape: "circle",
+      color: "#a1a1aa",
+      text: pivot.kind === "high" ? "PH" : "PL",
+    }));
+    const markers = [...eventMarkers, ...transitionMarkers, ...pivotMarkers].sort(
+      (left, right) => Number(left.time) - Number(right.time),
+    );
     bundle.markerApi.setMarkers(markers);
   }
 
@@ -189,16 +220,23 @@ export function TradingViewChart({
   candles,
   indicators,
   events,
+  patterns,
+  pivots,
+  patternTransitions,
+  selectedPattern,
   timeframe,
   enabledSeries,
   showEvents,
+  showPatterns,
+  showPatternMarkers,
+  showPivots,
   onHoverCandle,
 }: TradingViewChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const bundleRef = useRef<ChartBundle | null>(null);
   const hoverCallbackRef = useRef(onHoverCandle);
   const candleByTimestampRef = useRef(new Map<UTCTimestamp, MarketCandle>());
-  const dataRef = useRef<ChartDataRef>({ candles, indicators, events });
+  const dataRef = useRef<ChartDataRef>({ candles, indicators, events, patterns, pivots, patternTransitions });
   const visibleRangeRef = useRef<VisibleRange>(null);
 
   const enabledSignature = useMemo(
@@ -218,8 +256,8 @@ export function TradingViewChart({
   const chartHeight = Math.max(760, 560 + activePaneNames.length * 150);
 
   useEffect(() => {
-    dataRef.current = { candles, indicators, events };
-  }, [candles, indicators, events]);
+    dataRef.current = { candles, indicators, events, patterns, pivots, patternTransitions };
+  }, [candles, events, indicators, patternTransitions, patterns, pivots]);
 
   useEffect(() => {
     hoverCallbackRef.current = onHoverCandle;
@@ -332,7 +370,31 @@ export function TradingViewChart({
       }
     }
 
-    const markerApi = showEvents ? createSeriesMarkers(candleSeries, []) : null;
+    const patternSeries: ISeriesApi<"Line">[] = [];
+    if (showPatterns) {
+      for (const pattern of patterns) {
+        const isSelected = selectedPattern?.pattern_key === pattern.pattern_key;
+        for (const segment of pattern.segments) {
+          const series = chart.addSeries(LineSeries, {
+            color: PATTERN_STATUS_COLORS[pattern.status],
+            lineWidth: isSelected ? 4 : 2,
+            lineStyle: pattern.status === "forming" ? LineStyle.Dashed : LineStyle.Solid,
+            priceLineVisible: false,
+            lastValueVisible: false,
+            title: isSelected ? pattern.label : "",
+          });
+          series.setData([
+            { time: toTimestamp(segment.time1), value: segment.price1 },
+            { time: toTimestamp(segment.time2), value: segment.price2 },
+          ]);
+          patternSeries.push(series);
+        }
+      }
+    }
+
+    const markerApi = showEvents || showPatternMarkers || showPivots || selectedPattern
+      ? createSeriesMarkers(candleSeries, [])
+      : null;
 
     chart.subscribeCrosshairMove((param) => {
       if (typeof param.time !== "number") {
@@ -351,25 +413,84 @@ export function TradingViewChart({
       histogramSeries,
       rawVolumeSeries,
       markerApi,
+      patternSeries,
     };
     bundleRef.current = bundle;
 
     // Important: hydrate immediately after chart reconfiguration. This prevents
     // the empty/black chart that previously appeared after toggling indicators.
-    hydrateBundle(bundle, dataRef.current, visibleRangeRef.current);
+    hydrateBundle(
+      bundle,
+      {
+        ...dataRef.current,
+        pivots: selectedPattern
+          ? dataRef.current.pivots
+          : showPivots
+            ? dataRef.current.pivots
+            : [],
+        patternTransitions: showPatternMarkers
+          ? dataRef.current.patternTransitions
+          : [],
+      },
+      visibleRangeRef.current,
+    );
 
     return () => {
       visibleRangeRef.current = chart.timeScale().getVisibleRange();
       bundleRef.current = null;
       chart.remove();
     };
-  }, [activePaneNames, chartHeight, enabledSeries, enabledSignature, showEvents, timeframe]);
+  }, [
+    activePaneNames,
+    chartHeight,
+    enabledSeries,
+    enabledSignature,
+    patterns,
+    selectedPattern,
+    showEvents,
+    showPatternMarkers,
+    showPatterns,
+    showPivots,
+    timeframe,
+  ]);
 
   useEffect(() => {
     const bundle = bundleRef.current;
     if (!bundle) return;
-    hydrateBundle(bundle, { candles, indicators, events });
-  }, [candles, events, indicators]);
+    hydrateBundle(bundle, {
+      candles,
+      indicators,
+      events,
+      patterns,
+      pivots: selectedPattern ? pivots : showPivots ? pivots : [],
+      patternTransitions: showPatternMarkers ? patternTransitions : [],
+    });
+  }, [
+    candles,
+    events,
+    indicators,
+    patternTransitions,
+    patterns,
+    pivots,
+    selectedPattern,
+    showPatternMarkers,
+    showPivots,
+  ]);
+
+  useEffect(() => {
+    if (!selectedPattern) return;
+    const bundle = bundleRef.current;
+    if (!bundle) return;
+
+    const from = toTimestamp(selectedPattern.start_time);
+    const to = toTimestamp(selectedPattern.end_time);
+    const duration = Math.max(60, Number(to) - Number(from));
+    const padding = Math.max(60, Math.round(duration * 0.25));
+    bundle.chart.timeScale().setVisibleRange({
+      from: (Number(from) - padding) as UTCTimestamp,
+      to: (Number(to) + padding) as UTCTimestamp,
+    });
+  }, [selectedPattern]);
 
   return (
     <div

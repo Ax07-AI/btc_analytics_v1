@@ -61,6 +61,8 @@ Les tests de causalité sont obligatoires pour :
 - contextes ;
 - séquences.
 
+Pour toute modification de pivots ou figures chartistes, lire obligatoirement `docs/CHART_PATTERN_METHODOLOGY.md`. Une modification de définition/paramètre canonique doit incrémenter la `registry_version` et être documentée.
+
 ## 5. Une tâche = un objectif limité
 
 Éviter les refactors opportunistes. Chaque intervention doit :
@@ -113,3 +115,11 @@ Avant de considérer une tâche terminée :
 ## 10. Ne pas réécrire l'histoire
 
 Si une implémentation est rejetée ou remplacée, conserver la raison dans les décisions ou l'historique Git. Ne pas présenter une hypothèse comme si elle avait toujours été le design retenu.
+
+## Frontend — règles obligatoires
+
+- Utiliser `pnpm` exclusivement pour les dépendances et scripts frontend.
+- Ne pas créer de `package-lock.json` ni `yarn.lock`.
+- Utiliser shadcn/ui pour les primitives et composants d'interface lorsque pertinent.
+- Réserver TradingView Lightweight Charts™ au rendu du chart et de ses annotations.
+- Ne pas recalculer les indicateurs métier dans le frontend.

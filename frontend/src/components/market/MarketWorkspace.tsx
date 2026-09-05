@@ -40,6 +40,31 @@ import { appConfig } from "@/lib/config";
 import { fetchCandles, fetchMarketCoverage } from "@/lib/market/api";
 import { clampIso, timeframeToMs } from "@/lib/market/timeframes";
 import type { MarketCandle, MarketCoverage } from "@/lib/market/types";
+import {
+  fetchPatternPivots,
+  fetchPatternRegistry,
+  fetchPatterns,
+  fetchPatternStatus,
+  fetchPatternTransitions,
+} from "@/lib/patterns/api";
+import {
+  DEFAULT_PATTERN_QUALITY,
+  DEFAULT_PATTERN_STATUSES,
+  MAX_PATTERN_LIST_ITEMS,
+  MAX_PATTERN_OVERLAYS,
+  PATTERN_STATUS_LABELS,
+  patternMetricEntries,
+  patternPriorTrend,
+  patternQuality,
+} from "@/lib/patterns/pattern-ui";
+import type {
+  ChartPattern,
+  ChartPatternStatus,
+  PatternDefinition,
+  PatternPivot,
+  PatternStatus,
+  PatternTransition,
+} from "@/lib/patterns/types";
 
 const INITIAL_BARS = 1200;
 const HISTORY_BATCH = 1200;
@@ -48,6 +73,9 @@ type MarketWindow = {
   candles: MarketCandle[];
   indicators: IndicatorSnapshot[];
   events: TechnicalEvent[];
+  patterns: ChartPattern[];
+  pivots: PatternPivot[];
+  patternTransitions: PatternTransition[];
 };
 
 function mergeByTime<T extends { open_time: string }>(current: T[], incoming: T[]): T[] {
@@ -66,6 +94,30 @@ function mergeEvents(current: TechnicalEvent[], incoming: TechnicalEvent[]): Tec
   }
   return [...byIdentity.values()].sort(
     (a, b) => Date.parse(a.open_time) - Date.parse(b.open_time),
+  );
+}
+
+function mergePivots(current: PatternPivot[], incoming: PatternPivot[]): PatternPivot[] {
+  const byIdentity = new Map<string, PatternPivot>();
+  for (const pivot of [...current, ...incoming]) {
+    byIdentity.set(`${pivot.pivot_time}:${pivot.kind}`, pivot);
+  }
+  return [...byIdentity.values()].sort(
+    (a, b) => Date.parse(a.pivot_time) - Date.parse(b.pivot_time),
+  );
+}
+
+function mergePatternTransitions(
+  current: PatternTransition[],
+  incoming: PatternTransition[],
+): PatternTransition[] {
+  const byIdentity = new Map<string, PatternTransition>();
+  for (const transition of [...current, ...incoming]) {
+    const key = `${transition.pattern_key}:${transition.status}:${transition.occurred_at}`;
+    byIdentity.set(key, transition);
+  }
+  return [...byIdentity.values()].sort(
+    (a, b) => Date.parse(a.occurred_at) - Date.parse(b.occurred_at),
   );
 }
 
@@ -129,6 +181,18 @@ export function MarketWorkspace() {
   const [indicatorRegistry, setIndicatorRegistry] = useState<IndicatorDefinition[]>([]);
   const [eventRegistry, setEventRegistry] = useState<EventDefinition[]>([]);
   const [analysisStatus, setAnalysisStatus] = useState<AnalysisStatus | null>(null);
+  const [patternRegistry, setPatternRegistry] = useState<PatternDefinition[]>([]);
+  const [patternStatus, setPatternStatus] = useState<PatternStatus | null>(null);
+  const [patterns, setPatterns] = useState<ChartPattern[]>([]);
+  const [pivots, setPivots] = useState<PatternPivot[]>([]);
+  const [patternTransitions, setPatternTransitions] = useState<PatternTransition[]>([]);
+  const [showPatterns, setShowPatterns] = useState(true);
+  const [showPatternMarkers, setShowPatternMarkers] = useState(true);
+  const [showPivots, setShowPivots] = useState(false);
+  const [enabledPatternTypes, setEnabledPatternTypes] = useState<Set<string>>(() => new Set());
+  const [enabledPatternStatuses, setEnabledPatternStatuses] = useState<Set<ChartPatternStatus>>(() => new Set(DEFAULT_PATTERN_STATUSES));
+  const [minPatternQuality, setMinPatternQuality] = useState(DEFAULT_PATTERN_QUALITY);
+  const [selectedPatternKey, setSelectedPatternKey] = useState<string | null>(null);
   const [enabledSeries, setEnabledSeries] = useState<Set<string>>(
     () => new Set(DEFAULT_ENABLED_SERIES),
   );
@@ -202,6 +266,82 @@ export function MarketWorkspace() {
     return [...families.entries()];
   }, [availableMarkerDefinitions]);
 
+
+  const filteredPatterns = useMemo(
+    () =>
+      patterns
+        .filter(
+          (pattern) =>
+            enabledPatternTypes.has(pattern.pattern_type) &&
+            enabledPatternStatuses.has(pattern.status) &&
+            patternQuality(pattern) >= minPatternQuality,
+        )
+        .sort((left, right) => {
+          const qualityDelta = patternQuality(right) - patternQuality(left);
+          if (qualityDelta !== 0) return qualityDelta;
+          return Date.parse(right.detected_at) - Date.parse(left.detected_at);
+        }),
+    [enabledPatternStatuses, enabledPatternTypes, minPatternQuality, patterns],
+  );
+
+  const selectedPattern = useMemo(
+    () => patterns.find((pattern) => pattern.pattern_key === selectedPatternKey) ?? null,
+    [patterns, selectedPatternKey],
+  );
+
+  const visiblePatterns = useMemo(
+    () =>
+      selectedPattern
+        ? [selectedPattern]
+        : filteredPatterns.slice(0, MAX_PATTERN_OVERLAYS),
+    [filteredPatterns, selectedPattern],
+  );
+
+  const patternList = useMemo(
+    () => filteredPatterns.slice(0, MAX_PATTERN_LIST_ITEMS),
+    [filteredPatterns],
+  );
+
+  const visiblePatternKeys = useMemo(
+    () => new Set(visiblePatterns.map((pattern) => pattern.pattern_key)),
+    [visiblePatterns],
+  );
+  const visiblePatternTransitions = useMemo(
+    () =>
+      patternTransitions.filter(
+        (transition) =>
+          visiblePatternKeys.has(transition.pattern_key) &&
+          (selectedPattern ? true : transition.status === "confirmed"),
+      ),
+    [patternTransitions, selectedPattern, visiblePatternKeys],
+  );
+
+  const selectedPatternPivots = useMemo(() => {
+    if (!selectedPattern) return [];
+    const keys = new Set(selectedPattern.points.map((point) => `${point.time}:${point.kind ?? ""}`));
+    const matched = pivots.filter((pivot) => keys.has(`${pivot.pivot_time}:${pivot.kind}`));
+    if (matched.length > 0) return matched;
+    return selectedPattern.points
+      .filter((point) => point.kind === "high" || point.kind === "low")
+      .map((point) => ({
+        kind: point.kind as "high" | "low",
+        pivot_time: point.time,
+        confirmed_at: point.confirmed_at ?? point.time,
+        price: point.price,
+        candle_provenance: selectedPattern.candle_provenance,
+      }));
+  }, [pivots, selectedPattern]);
+
+  const patternFamilies = useMemo(() => {
+    const families = new Map<string, PatternDefinition[]>();
+    for (const definition of patternRegistry) {
+      const current = families.get(definition.family) ?? [];
+      current.push(definition);
+      families.set(definition.family, current);
+    }
+    return [...families.entries()];
+  }, [patternRegistry]);
+
   const loadedSynthetic = useMemo(
     () => candles.filter((candle) => candle.provenance === "synthetic_proxy").length,
     [candles],
@@ -214,16 +354,15 @@ export function MarketWorkspace() {
       to: string,
       limit: number,
     ): Promise<MarketWindow> => {
-      const [nextCandles, nextIndicators, nextEvents] = await Promise.all([
+      const [nextCandles, nextIndicators, nextEvents, nextPatterns, nextPivots, nextTransitions] = await Promise.all([
         fetchCandles({ timeframe: selectedTimeframe, from, to, limit }),
         fetchIndicators({ timeframe: selectedTimeframe, from, to, limit }),
         fetchEvents({ timeframe: selectedTimeframe, from, to, limit: 5000 }),
+        fetchPatterns({ timeframe: selectedTimeframe, from, to, limit: 500 }),
+        fetchPatternPivots({ timeframe: selectedTimeframe, from, to, limit: 5000 }),
+        fetchPatternTransitions({ timeframe: selectedTimeframe, from, to, limit: 5000 }),
       ]);
-      return {
-        candles: nextCandles,
-        indicators: nextIndicators,
-        events: nextEvents,
-      };
+      return { candles: nextCandles, indicators: nextIndicators, events: nextEvents, patterns: nextPatterns, pivots: nextPivots, patternTransitions: nextTransitions };
     },
     [],
   );
@@ -234,7 +373,7 @@ export function MarketWorkspace() {
       selectedCoverage: MarketCoverage | null,
     ): Promise<MarketWindow> => {
       if (!selectedCoverage?.last_closed_open_time || selectedCoverage.closed_candle_count === 0) {
-        return { candles: [], indicators: [], events: [] };
+        return { candles: [], indicators: [], events: [], patterns: [], pivots: [], patternTransitions: [] };
       }
       const interval = timeframeToMs(selectedTimeframe);
       const lastClosed = Date.parse(selectedCoverage.last_closed_open_time);
@@ -258,29 +397,31 @@ export function MarketWorkspace() {
 
     async function initialize() {
       try {
-        const [nextCoverages, nextIndicatorRegistry, nextEventRegistry] = await Promise.all([
-          fetchMarketCoverage(),
-          fetchIndicatorRegistry(),
-          fetchEventRegistry(),
+        const [nextCoverages, nextIndicatorRegistry, nextEventRegistry, nextPatternRegistry] = await Promise.all([
+          fetchMarketCoverage(), fetchIndicatorRegistry(), fetchEventRegistry(), fetchPatternRegistry(),
         ]);
         const nextCoverage = preferredCoverage(nextCoverages);
         const nextTimeframe = nextCoverage?.timeframe ?? null;
-        const [window, status] = nextTimeframe
-          ? await Promise.all([
-              fetchInitialWindow(nextTimeframe, nextCoverage),
-              fetchAnalysisStatus(nextTimeframe),
-            ])
-          : [{ candles: [], indicators: [], events: [] } satisfies MarketWindow, null];
+        const [window, status, nextPatternStatus] = nextTimeframe
+          ? await Promise.all([fetchInitialWindow(nextTimeframe, nextCoverage), fetchAnalysisStatus(nextTimeframe), fetchPatternStatus(nextTimeframe)])
+          : [{ candles: [], indicators: [], events: [], patterns: [], pivots: [], patternTransitions: [] } satisfies MarketWindow, null, null];
 
         if (cancelled || requestId !== requestIdRef.current) return;
         setCoverages(nextCoverages);
         setIndicatorRegistry(nextIndicatorRegistry);
         setEventRegistry(nextEventRegistry);
+        setPatternRegistry(nextPatternRegistry);
+        setEnabledPatternTypes((current) => current.size > 0 ? current : new Set(nextPatternRegistry.map((item) => item.pattern_type)));
         setTimeframe(nextTimeframe);
         setCandles(window.candles);
         setIndicators(window.indicators);
         setEvents(window.events);
+        setPatterns(window.patterns);
+        setPivots(window.pivots);
+        setPatternTransitions(window.patternTransitions);
         setAnalysisStatus(status);
+        setPatternStatus(nextPatternStatus);
+        setSelectedPatternKey(null);
         setHoveredCandle(null);
         setError(null);
       } catch (reason: unknown) {
@@ -288,6 +429,9 @@ export function MarketWorkspace() {
         setCandles([]);
         setIndicators([]);
         setEvents([]);
+        setPatterns([]);
+        setPivots([]);
+        setPatternTransitions([]);
         setError(reason instanceof Error ? reason.message : "Impossible de joindre FastAPI.");
       } finally {
         if (!cancelled && requestId === requestIdRef.current) setLoading(false);
@@ -311,20 +455,25 @@ export function MarketWorkspace() {
       setHoveredCandle(null);
 
       try {
-        const [window, status] = await Promise.all([
-          fetchInitialWindow(selectedTimeframe, selectedCoverage),
-          fetchAnalysisStatus(selectedTimeframe),
-        ]);
+        const [window, status, nextPatternStatus] = await Promise.all([fetchInitialWindow(selectedTimeframe, selectedCoverage), fetchAnalysisStatus(selectedTimeframe), fetchPatternStatus(selectedTimeframe)]);
         if (requestId !== requestIdRef.current) return;
         setCandles(window.candles);
         setIndicators(window.indicators);
         setEvents(window.events);
+        setPatterns(window.patterns);
+        setPivots(window.pivots);
+        setPatternTransitions(window.patternTransitions);
         setAnalysisStatus(status);
+        setPatternStatus(nextPatternStatus);
+        setSelectedPatternKey(null);
       } catch (reason: unknown) {
         if (requestId !== requestIdRef.current) return;
         setCandles([]);
         setIndicators([]);
         setEvents([]);
+        setPatterns([]);
+        setPivots([]);
+        setPatternTransitions([]);
         setError(reason instanceof Error ? reason.message : "Chargement analytique impossible.");
       } finally {
         if (requestId === requestIdRef.current) setLoading(false);
@@ -357,6 +506,15 @@ export function MarketWorkspace() {
       setCandles((current) => mergeByTime(current, older.candles));
       setIndicators((current) => mergeByTime(current, older.indicators));
       setEvents((current) => mergeEvents(current, older.events));
+      setPatterns((current) => {
+        const byKey = new Map(current.map((item) => [item.pattern_key, item]));
+        for (const item of older.patterns) byKey.set(item.pattern_key, item);
+        return [...byKey.values()].sort((a, b) => Date.parse(a.detected_at) - Date.parse(b.detected_at));
+      });
+      setPivots((current) => mergePivots(current, older.pivots));
+      setPatternTransitions((current) =>
+        mergePatternTransitions(current, older.patternTransitions),
+      );
     } catch (reason: unknown) {
       setError(reason instanceof Error ? reason.message : "Chargement historique impossible.");
     } finally {
@@ -371,33 +529,32 @@ export function MarketWorkspace() {
     setHoveredCandle(null);
 
     try {
-      const [nextCoverages, nextIndicatorRegistry, nextEventRegistry] = await Promise.all([
-        fetchMarketCoverage(),
-        fetchIndicatorRegistry(),
-        fetchEventRegistry(),
-      ]);
+      const [nextCoverages, nextIndicatorRegistry, nextEventRegistry, nextPatternRegistry] = await Promise.all([fetchMarketCoverage(), fetchIndicatorRegistry(), fetchEventRegistry(), fetchPatternRegistry()]);
       const nextTimeframe =
         timeframe && nextCoverages.some((item) => item.timeframe === timeframe)
           ? timeframe
           : (preferredCoverage(nextCoverages)?.timeframe ?? null);
       const nextCoverage =
         nextCoverages.find((item) => item.timeframe === nextTimeframe) ?? null;
-      const [window, status] = nextTimeframe
-        ? await Promise.all([
-            fetchInitialWindow(nextTimeframe, nextCoverage),
-            fetchAnalysisStatus(nextTimeframe),
-          ])
-        : [{ candles: [], indicators: [], events: [] } satisfies MarketWindow, null];
+      const [window, status, nextPatternStatus] = nextTimeframe
+        ? await Promise.all([fetchInitialWindow(nextTimeframe, nextCoverage), fetchAnalysisStatus(nextTimeframe), fetchPatternStatus(nextTimeframe)])
+        : [{ candles: [], indicators: [], events: [], patterns: [], pivots: [], patternTransitions: [] } satisfies MarketWindow, null, null];
 
       if (requestId !== requestIdRef.current) return;
       setCoverages(nextCoverages);
       setIndicatorRegistry(nextIndicatorRegistry);
       setEventRegistry(nextEventRegistry);
+      setPatternRegistry(nextPatternRegistry);
+      setEnabledPatternTypes((current) => current.size > 0 ? current : new Set(nextPatternRegistry.map((item) => item.pattern_type)));
       setTimeframe(nextTimeframe);
       setCandles(window.candles);
       setIndicators(window.indicators);
       setEvents(window.events);
+      setPatterns(window.patterns);
+      setPivots(window.pivots);
+      setPatternTransitions(window.patternTransitions);
       setAnalysisStatus(status);
+      setPatternStatus(nextPatternStatus);
     } catch (reason: unknown) {
       if (requestId !== requestIdRef.current) return;
       setError(reason instanceof Error ? reason.message : "Rafraîchissement impossible.");
@@ -457,6 +614,14 @@ export function MarketWorkspace() {
     [availableMarkerDefinitions],
   );
 
+  const togglePatternType = useCallback((patternType: string) => {
+    setEnabledPatternTypes((current) => { const next = new Set(current); if (next.has(patternType)) next.delete(patternType); else next.add(patternType); return next; });
+  }, []);
+
+  const togglePatternStatus = useCallback((status: ChartPatternStatus) => {
+    setEnabledPatternStatuses((current) => { const next = new Set(current); if (next.has(status)) next.delete(status); else next.add(status); return next; });
+  }, []);
+
   const hasOlder = Boolean(
     coverage?.first_open_time &&
       candles[0] &&
@@ -471,7 +636,7 @@ export function MarketWorkspace() {
             <p className="text-sm text-muted-foreground">Market analytics</p>
             <h1 className="text-2xl font-semibold tracking-tight">{appConfig.symbol}</h1>
             <p className="text-sm text-muted-foreground">
-              Binance Spot · bougies closes · UTC · indicateurs P4.v1
+              Binance Spot · bougies closes · UTC · indicateurs P4.v1 · patterns {patternStatus?.registry_version ?? "—"}
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -522,7 +687,7 @@ export function MarketWorkspace() {
                 label="Snapshots"
                 value={formatCompact(analysisStatus?.indicator_snapshots)}
               />
-              <Stat label="Events" value={formatCompact(analysisStatus?.events)} />
+              <Stat label="Patterns" value={formatCompact(patternStatus?.patterns)} />
             </div>
           </CardHeader>
 
@@ -610,6 +775,170 @@ export function MarketWorkspace() {
               </div>
             </div>
 
+            <div className="space-y-4 rounded-lg border bg-muted/10 p-3">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <p className="text-sm font-medium">Figures chartistes</p>
+                  <p className="text-xs text-muted-foreground">
+                    P5.v2 · confirmé uniquement par défaut · qualité minimale · maximum {MAX_PATTERN_OVERLAYS} overlays hors focus.
+                  </p>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Toggle
+                    label="Overlays"
+                    active={showPatterns}
+                    onClick={() => setShowPatterns((value) => !value)}
+                  />
+                  <Toggle
+                    label="Markers patterns"
+                    active={showPatternMarkers}
+                    onClick={() => setShowPatternMarkers((value) => !value)}
+                  />
+                  <Toggle
+                    label="Pivots globaux"
+                    active={showPivots}
+                    onClick={() => setShowPivots((value) => !value)}
+                  />
+                  {selectedPattern ? (
+                    <Button type="button" size="sm" variant="outline" onClick={() => setSelectedPatternKey(null)}>
+                      Quitter le focus
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_280px]">
+                <div className="space-y-3">
+                  <div className="rounded-md border bg-background/40 p-3">
+                    <div className="flex items-center justify-between gap-3">
+                      <div>
+                        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Qualité minimale</p>
+                        <p className="text-sm font-medium">{minPatternQuality} / 100</p>
+                      </div>
+                      <Button type="button" size="sm" variant="ghost" onClick={() => setMinPatternQuality(DEFAULT_PATTERN_QUALITY)}>
+                        Défaut {DEFAULT_PATTERN_QUALITY}
+                      </Button>
+                    </div>
+                    <input
+                      className="mt-3 w-full accent-foreground"
+                      type="range"
+                      min="0"
+                      max="100"
+                      step="5"
+                      value={minPatternQuality}
+                      onChange={(event) => {
+                        setSelectedPatternKey(null);
+                        setMinPatternQuality(Number(event.currentTarget.value));
+                      }}
+                      aria-label="Qualité minimale des figures"
+                    />
+                  </div>
+
+                  <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-4">
+                    {patternFamilies.map(([family, definitions]) => (
+                      <div key={family} className="rounded-md border bg-background/40 p-3">
+                        <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                          {family}
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                          {definitions.map((definition) => (
+                            <Toggle
+                              key={definition.pattern_type}
+                              label={definition.label}
+                              title={definition.description}
+                              active={enabledPatternTypes.has(definition.pattern_type)}
+                              onClick={() => {
+                                setSelectedPatternKey(null);
+                                togglePatternType(definition.pattern_type);
+                              }}
+                            />
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    {(Object.entries(PATTERN_STATUS_LABELS) as Array<[ChartPatternStatus, string]>).map(([statusName, label]) => (
+                      <Toggle
+                        key={statusName}
+                        label={label}
+                        active={enabledPatternStatuses.has(statusName)}
+                        onClick={() => {
+                          setSelectedPatternKey(null);
+                          togglePatternStatus(statusName);
+                        }}
+                      />
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
+                    <span>{filteredPatterns.length} éligibles / {patterns.length} chargées</span>
+                    <span>·</span>
+                    <span>{visiblePatterns.length} overlay{visiblePatterns.length > 1 ? "s" : ""}</span>
+                    <span>·</span>
+                    <span>{patternStatus?.confirmed ?? 0} confirmées en base</span>
+                  </div>
+                </div>
+
+                <div className="max-h-[430px] space-y-2 overflow-y-auto rounded-md border bg-background/40 p-2">
+                  <div className="sticky top-0 z-10 bg-background/95 px-1 py-1 backdrop-blur">
+                    <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Figures filtrées</p>
+                    <p className="text-[11px] text-muted-foreground">Clique pour centrer et isoler une figure.</p>
+                  </div>
+                  {patternList.length > 0 ? patternList.map((pattern) => {
+                    const quality = patternQuality(pattern);
+                    const selected = selectedPatternKey === pattern.pattern_key;
+                    return (
+                      <button
+                        key={pattern.pattern_key}
+                        type="button"
+                        className={`w-full rounded-md border p-2 text-left transition ${selected ? "border-foreground bg-muted" : "bg-background/60 hover:bg-muted/60"}`}
+                        onClick={() => setSelectedPatternKey((current) => current === pattern.pattern_key ? null : pattern.pattern_key)}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="truncate text-xs font-medium">{pattern.label}</span>
+                          <span className="rounded border px-1.5 py-0.5 text-[10px] tabular-nums">Q {formatNumber(quality, 0)}</span>
+                        </div>
+                        <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                          <span>{PATTERN_STATUS_LABELS[pattern.status]}</span>
+                          <span>{formatDate(pattern.detected_at)}</span>
+                        </div>
+                      </button>
+                    );
+                  }) : (
+                    <p className="p-2 text-xs text-muted-foreground">Aucune figure ne correspond aux filtres.</p>
+                  )}
+                </div>
+              </div>
+
+              {selectedPattern ? (
+                <div className="space-y-3 rounded-md border bg-background/60 p-3">
+                  <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+                    <Stat label="Pattern" value={selectedPattern.label} />
+                    <Stat label="État" value={PATTERN_STATUS_LABELS[selectedPattern.status]} />
+                    <Stat label="Qualité" value={`${formatNumber(patternQuality(selectedPattern), 1)} / 100`} />
+                    <Stat label="Tendance préalable" value={patternPriorTrend(selectedPattern) ?? "—"} />
+                    <Stat label="Détecté" value={formatDate(selectedPattern.detected_at)} />
+                    <Stat label="Début" value={formatDate(selectedPattern.start_time)} />
+                    <Stat label="Fin" value={formatDate(selectedPattern.end_time)} />
+                    <Stat label="Confirmé" value={formatDate(selectedPattern.confirmed_at)} />
+                    <Stat label="Breakout" value={selectedPattern.breakout_level == null ? "—" : formatNumber(selectedPattern.breakout_level, 2)} />
+                    <Stat label="Provenance" value={selectedPattern.candle_provenance} />
+                  </div>
+                  {patternMetricEntries(selectedPattern).length > 0 ? (
+                    <div className="flex flex-wrap gap-2 border-t pt-3">
+                      {patternMetricEntries(selectedPattern).map(([label, value]) => (
+                        <span key={label} className="rounded-md border bg-muted/20 px-2 py-1 text-[11px] text-muted-foreground">
+                          {label}: <strong className="font-medium text-foreground">{typeof value === "number" ? formatNumber(value, 2) : value}</strong>
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </div>
+
             {showEvents ? (
               <div className="space-y-3 rounded-lg border bg-muted/10 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -679,8 +1008,15 @@ export function MarketWorkspace() {
                   candles={candles}
                   indicators={indicators}
                   events={visibleEvents}
+                  patterns={visiblePatterns}
+                  pivots={selectedPattern ? selectedPatternPivots : pivots}
+                  patternTransitions={visiblePatternTransitions}
+                  selectedPattern={selectedPattern}
                   enabledSeries={enabledSeries}
                   showEvents={showEvents}
+                  showPatterns={showPatterns}
+                  showPatternMarkers={showPatternMarkers}
+                  showPivots={showPivots}
                   onHoverCandle={setHoveredCandle}
                 />
 

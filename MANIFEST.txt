@@ -1,10 +1,13 @@
-4bd99b95fabed163a443845b263597bb59b2002e1d8359feebdaebba0ce794b1  ./ARCHITECTURE.md
-d44ef34ce98c5e7aa78ad60837a354d291b3774d9ff7d763f4250ad5262e450a  ./CURRENT_STATE.md
-605d5a781f55b1209f67812a4e7ba800f67229b73b125450d678982ddce8f057  ./P4_3_APPLY.md
-e4e0deeca24de39622d16f3cb1ee07089358a8125432b39c20848febac144862  ./README.md
-ead4d9d0f94c8c608d45114e99eb4b0e7dcc0e13c1da68cef79f63e8370976dd  ./ROADMAP.md
-facff311ec1e582cc395e45411725cd927c8b75101ec72f73323a73d80dc888a  ./frontend/src/components/market/MarketWorkspace.tsx
-68fe2b8d02672b2283fd78f825676e7312022f6ac6689df11f4287ac3cd64cf6  ./frontend/src/components/market/TradingViewChart.tsx
-d02aaa8c8213b3b449380ecac6db56bd5c38bd4d907299997816fe364d4d1f7b  ./frontend/src/lib/analysis/api.ts
-d2e3d04f6831b3bc19ec8555ec9edc577fc246eb85a66717d013599026646c8e  ./frontend/src/lib/analysis/indicator-ui.ts
-b2c3e440d96ff30ef6436b41ca2063747ef031eec6ea9cbc7f55315756121b29  ./frontend/src/lib/analysis/types.ts
+P5B — Pattern UI frontend-only overlay
+
+Files:
+CURRENT_STATE.md
+README.md
+ROADMAP.md
+P5B_APPLY.md
+docs/CHART_PATTERN_UI.md
+frontend/src/components/market/MarketWorkspace.tsx
+frontend/src/components/market/TradingViewChart.tsx
+frontend/src/lib/patterns/pattern-ui.ts
+
+No backend files. No migrations. No package changes. No shadcn generated components overwritten.

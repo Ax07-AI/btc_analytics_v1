@@ -8,7 +8,7 @@ endif
 
 TIMEFRAME ?= 1h
 
-.PHONY: setup env db-up db-down backend-install backend-dev backend-test backend-check migrate frontend-install frontend-ui-init frontend-dev frontend-check check market-backfill market-backfill-all market-sync market-sync-all market-repair market-repair-all market-fill-continuity market-fill-continuity-all analysis-build analysis-build-all
+.PHONY: setup env db-up db-down backend-install backend-dev backend-test backend-check migrate frontend-install frontend-ui-init frontend-dev frontend-check check market-backfill market-backfill-all market-sync market-sync-all market-repair market-repair-all market-fill-continuity market-fill-continuity-all analysis-build analysis-build-all patterns-build patterns-build-all
 
 env:
 	@$(COPY_ENV)
@@ -66,6 +66,12 @@ analysis-build: env
 
 analysis-build-all: env
 	cd backend && uv run python -m app.indicators.cli --all
+
+patterns-build: env
+	cd backend && uv run python -m app.patterns.cli --timeframe $(TIMEFRAME)
+
+patterns-build-all: env
+	cd backend && uv run python -m app.patterns.cli --all
 
 frontend-install:
 	cd frontend && pnpm install

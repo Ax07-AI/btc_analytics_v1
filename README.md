@@ -2,7 +2,7 @@
 
 Application locale d'analyse technique de Binance Spot `BTCUSDC`.
 
-Le projet est strictement analytique : il observe le marché, détecte des événements, contextualisera ensuite des séquences/patterns et mesurera ce qui s'est produit après. Il n'implémente ni stratégie, ni backtest, ni scanner, ni ML.
+Le projet est strictement analytique : il observe le marché, calcule des indicateurs, détecte des événements et figures chartistes, puis permettra de mesurer ce qui se produit après des contextes/séquences. Il n'implémente ni stratégie, ni backtest, ni scanner, ni ML.
 
 ## Stack
 
@@ -17,54 +17,59 @@ Le projet est strictement analytique : il observe le marché, détecte des évé
 ## État
 
 - P2 Market Data : validé ;
-- P3 Market UI : validé ;
-- P4 Indicators & Events : backend P4.v1 implémenté ; P4.3 complète l'interface des indicateurs avant P5.
+- P3 Market UI : validé fonctionnellement ;
+- P4 Indicators & Events : validé, tag `p4-indicators-events` ;
+- P5A Chart Pattern Methodology & Backend : P5.v2 implémenté, validation locale requise ; P5B UI à venir.
 
-Voir `CURRENT_STATE.md` pour la source de vérité opérationnelle.
+Voir `CURRENT_STATE.md`.
 
-## P4.v1 — moteur analytique
+## Moteur analytique
 
-Indicateurs : SMA/EMA, RSI, Stoch RSI, ROC, MACD, ATR, Bollinger, ADX/DMI, Volume SMA/ratio, OBV, MFI, CMF, rolling VWAP, Donchian, rolling highs/lows et métriques dérivées.
+### P4.v1
 
-Events : crosses EMA, prix/EMA200, seuils RSI/MFI, MACD, ROC, ADX/DMI, Bollinger breaks, Donchian breaks et volume spike.
+Indicateurs : SMA/EMA, RSI, Stoch RSI, ROC, MACD, ATR, Bollinger, ADX/DMI, volume, OBV, MFI, CMF, rolling VWAP, Donchian, rolling highs/lows et métriques dérivées.
 
-## P4.3 — Indicator UI
+Events : croisements/seuils/breakouts techniques descriptifs, affichables comme markers contextuels.
 
-L'interface expose maintenant les séries calculées par P4 avec des contrôles regroupés :
+### P5.v2
 
-- tendance ;
-- momentum ;
-- volatilité ;
-- force ;
-- volume ;
-- structure.
+Pivots causaux et figures :
 
-Chaque série est activable individuellement. Les oscillateurs créent des panes TradingView à la demande. Les registries FastAPI fournissent les libellés canoniques. Les markers proposés dépendent des indicateurs réellement affichés.
+- double top/bottom ;
+- head & shoulders / inverse ;
+- triangles ascendant/descendant/symétrique ;
+- rising/falling wedges ;
+- canaux ascendant/descendant ;
+- range.
 
-La configuration de chart purement visuelle est centralisée dans :
+Chaque pattern conserve sa géométrie et ses transitions `forming`, `confirmed`, `failed`, `invalidated`. P5.v2 ajoute normalisation ATR, tendance préalable, qualité de trendline, contraction/stabilité, invalidation par réintégration et `quality_score`.
 
-```text
-frontend/src/lib/analysis/indicator-ui.ts
-```
-
-Aucun indicateur n'est recalculé dans Next.js.
-
-## Validation P4.3
-
-Après application du ZIP :
+## Commandes principales
 
 ```text
+make db-up
+make migrate
+make backend-check
 make frontend-check
+
+make market-backfill TIMEFRAME=1d
+make analysis-build TIMEFRAME=1d
+make patterns-build TIMEFRAME=1d
+
 make backend-dev
 make frontend-dev
 ```
 
-Frontend : `http://localhost:3000`  
-Swagger : `http://localhost:8000/docs`
+## API
 
-Voir `P4_3_APPLY.md` pour la checklist complète.
+Market :
 
-## Analysis API
+```text
+/api/v1/market/timeframes
+/api/v1/market/candles
+```
+
+Indicators/events :
 
 ```text
 /api/v1/analysis/indicators/registry
@@ -74,6 +79,23 @@ Voir `P4_3_APPLY.md` pour la checklist complète.
 /api/v1/analysis/events?timeframe=1d
 ```
 
-## Timeframes lourds
+Patterns :
 
-P4.v1 effectue un rebuild complet et déterministe du timeframe. Valider d'abord `1d`, puis mesurer `4h`/`1h`. Ne pas lancer automatiquement plusieurs millions de lignes `1m` avant benchmark local.
+```text
+/api/v1/patterns/registry
+/api/v1/patterns/status?timeframe=1d
+/api/v1/patterns/pivots?timeframe=1d
+/api/v1/patterns?timeframe=1d
+/api/v1/patterns/transitions?timeframe=1d
+```
+
+## Validation P5A
+
+Voir `P5A_APPLY.md` et `docs/CHART_PATTERN_METHODOLOGY.md`.
+
+Commencer par `1d`. Le rendu frontend sera repris séparément dans P5B après validation du moteur P5.v2.
+
+
+## P5B — Pattern UI
+
+Le rendu des figures suit désormais `docs/CHART_PATTERN_UI.md` : confirmé uniquement par défaut, seuil de qualité, maximum 6 overlays, mode focus avec zoom automatique et pivots constitutifs.

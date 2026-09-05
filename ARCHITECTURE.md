@@ -345,3 +345,43 @@ Lorsqu'une sélection change, `TradingViewChart` peut être reconstruit mais doi
 3. ne jamais demander un recalcul backend.
 
 Les markers sont filtrés localement selon une table de dépendances visuelles. Exemple : un cross EMA20/50 n'est proposé que lorsque `ema_20` et `ema_50` sont visibles ; un event DMI requiert `plus_di_14` et `minus_di_14`.
+
+## P5 — Chart Patterns (implémentation)
+
+P5 matérialise la couche `patterns` annoncée dans l'architecture initiale.
+
+```text
+candles closes
+   ↓
+pivot detector 3/3
+   ↓
+price_pivots
+   ↓
+pattern engine p5.v1
+   ↓
+chart_patterns + pattern_transitions
+   ↓
+FastAPI /patterns/*
+   ↓
+TradingView overlays + transition markers + pivots
+```
+
+### Causalité des pivots
+
+Un pivot appartient à `pivot_time` mais n'est disponible qu'à `confirmed_at`, trois bougies plus tard en P5.v1. Les patterns utilisent `confirmed_at` comme frontière d'information : leur transition `forming` ne peut pas précéder la confirmation du dernier pivot requis.
+
+### Historisation d'état
+
+`chart_patterns.status` décrit l'état final connu au moment du rebuild. `pattern_transitions` conserve la chronologie causale : `forming`, puis éventuellement `confirmed`, `failed` et/ou `invalidated`.
+
+Cette séparation est nécessaire pour P6/P7 : une analyse historique doit pouvoir ancrer exactement la confirmation sans utiliser le statut final futur de la figure.
+
+### Frontend
+
+Le frontend ne redétecte aucune figure. Il reçoit `points`, `segments`, statut et transitions depuis FastAPI. Les segments sont dessinés par des `LineSeries` TradingView sur le pane prix. Les markers de patterns et l'affichage des pivots sont indépendants des markers techniques P4.
+
+Pour éviter une explosion du nombre de séries TradingView, le rendu simultané est borné à 80 patterns correspondant aux filtres courants. Ce plafond est une contrainte de présentation, pas une suppression des patterns backend.
+
+### Performance P5.v1
+
+Le moteur charge actuellement les bougies closes du timeframe pour construire la structure globale. Cette solution privilégie correction et déterminisme pour la première version. Le passage `1m` doit être benchmarké avant usage massif ; P9 pourra introduire une détection incrémentale/checkpointée sans modifier les contrats P5.

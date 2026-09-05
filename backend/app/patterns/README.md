@@ -1,5 +1,20 @@
-# patterns
+# Patterns
 
-Reserved for the architecture described in `ARCHITECTURE.md`.
+Le moteur courant est `p5.v2`.
 
-No domain implementation belongs here during P1 unless `CURRENT_STATE.md` explicitly advances the project to the corresponding phase.
+Il détecte des pivots 3/3 causaux filtrés par prominence ATR, puis des figures chartistes déterministes avec :
+
+- normalisation par volatilité ;
+- tendance préalable pour les retournements ;
+- contrôle de qualité des trendlines ;
+- contraction/stabilité géométrique ;
+- confirmation par clôture avec buffer ATR ;
+- invalidation par réintégration ;
+- score de qualité géométrique ;
+- déduplication causale.
+
+La méthodologie canonique détaillée est documentée dans :
+
+`docs/CHART_PATTERN_METHODOLOGY.md`
+
+Une figure n'est jamais une décision de trading. Pour l'analyse future, les anchors doivent utiliser les timestamps des transitions (`forming`, `confirmed`, `failed`, `invalidated`), jamais le statut final comme information rétroactive.
