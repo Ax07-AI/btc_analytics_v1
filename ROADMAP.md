@@ -104,3 +104,21 @@ Stratégies, backtests, scanner, trades, positions, PnL et ML.
 - [ ] smoke tests P6B/P7B sans régression
 
 Périmètre frontend uniquement. Une fois validé, P7B peut être commit/tagué comme jalon final du Context Explorer frontend.
+
+
+## P7C — ZigZag [~]
+
+### P7C-A — Backend [~]
+
+- [x] ZigZag causal ATR14 × 2.0
+- [x] séparation `pivot_time` / `confirmed_at`
+- [x] stockage `zigzag_swings`
+- [x] API registry/status/swings
+- [x] CLI `zigzag-build`
+- [x] tests causalité / OHLC ambigu / provenance
+- [ ] `make backend-check` local
+- [ ] build réel `1d` + inspection Swagger
+
+### P7C-B — Frontend [ ]
+
+À traiter séparément après validation P7C-A.

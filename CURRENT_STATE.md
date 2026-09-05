@@ -4,8 +4,8 @@
 
 ## État global
 
-- **Phase actuelle** : `P7B — Context Explorer Frontend / chart-first UX`.
-- **Statut** : fonctions P7B validées ; refonte UI chart-first en patch P7B.1 à valider localement avant commit/tag P7B.
+- **Phase actuelle** : `P7C-A — ZigZag Backend`.
+- **Statut** : P7B.1 chart-first passe `frontend-check`; ZigZag backend P7C-A implémenté et prévalidé, `backend-check` local requis avant tag.
 - **Dernier jalon validé** : `p7a-context-explorer-backend` (`3b0d7f7`).
 - **Instrument canonique** : Binance Spot `BTCUSDC`.
 - **Backend** : FastAPI + SQLAlchemy + Alembic.
@@ -179,3 +179,23 @@ Refonte frontend uniquement demandée après smoke tests P7B :
 - navigation occurrence → chart conservée.
 
 Aucun changement backend ou migration.
+
+
+## P7C-A — ZigZag Backend
+
+Ajout d'un indicateur structurel ZigZag causal séparé des pivots P5.
+
+Contrat canonique `p7c.v1` :
+
+```text
+ATR14 Wilder
+reversal = 2.0 × ATR au pivot candidat
+pivot_time != confirmed_at
+closed candles only
+```
+
+Stockage : `zigzag_swings`, migration `0009_zigzag`.
+
+API : `/api/v1/zigzag/registry`, `/status`, `/swings`.
+
+Le lot ne modifie ni les figures P5, ni les events, ni le Context Explorer, ni le frontend.

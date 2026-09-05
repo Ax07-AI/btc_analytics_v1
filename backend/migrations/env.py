@@ -11,6 +11,7 @@ from app.forward_analysis import models as forward_analysis_models  # noqa: F401
 from app.indicators import models as indicator_models  # noqa: F401
 from app.market_data import models as market_data_models  # noqa: F401
 from app.patterns import models as pattern_models  # noqa: F401
+from app.zigzag import models as zigzag_models  # noqa: F401
 
 config = context.config
 if config.config_file_name is not None:
