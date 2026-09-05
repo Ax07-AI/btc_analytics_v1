@@ -1,6 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type CSSProperties,
+  type PointerEvent as ReactPointerEvent,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 
 import { Button } from "@/components/ui/button";
 import { ContextExplorerPanel } from "@/components/analysis/ContextExplorerPanel";
@@ -69,6 +77,34 @@ import type { ZigZagDefinition, ZigZagStatus, ZigZagSwing } from "@/lib/zigzag/t
 
 const INITIAL_BARS = 1200;
 const HISTORY_BATCH = 1200;
+const WORKBENCH_LAYOUT_STORAGE_KEY = "btc-analytics:workbench-layout:v1";
+const DEFAULT_LEFT_WIDTH = 280;
+const DEFAULT_RIGHT_WIDTH = 370;
+const DEFAULT_BOTTOM_HEIGHT = 300;
+const COLLAPSED_RAIL_WIDTH = 54;
+const COLLAPSED_BOTTOM_HEIGHT = 44;
+
+type ResizeTarget = "left" | "right" | "bottom";
+
+type WorkbenchLayoutPreferences = {
+  leftWidth: number;
+  rightWidth: number;
+  bottomHeight: number;
+  leftCollapsed: boolean;
+  rightCollapsed: boolean;
+  bottomCollapsed: boolean;
+};
+
+type WorkbenchGridStyle = CSSProperties & {
+  "--workbench-left": string;
+  "--workbench-right": string;
+  "--workbench-bottom": string;
+};
+
+function clampNumber(value: number, minimum: number, maximum: number): number {
+  return Math.min(Math.max(value, minimum), maximum);
+}
+
 
 type MarketWindow = {
   candles: MarketCandle[];
@@ -232,7 +268,170 @@ export function MarketWorkspace() {
   const [leftTool, setLeftTool] = useState<LeftTool>("indicators");
   const [bottomTab, setBottomTab] = useState<BottomTab>("results");
   const [forwardResult, setForwardResult] = useState<ForwardAnalysisResponse | null>(null);
+  const [leftSidebarWidth, setLeftSidebarWidth] = useState(DEFAULT_LEFT_WIDTH);
+  const [rightSidebarWidth, setRightSidebarWidth] = useState(DEFAULT_RIGHT_WIDTH);
+  const [bottomPanelHeight, setBottomPanelHeight] = useState(DEFAULT_BOTTOM_HEIGHT);
+  const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [rightCollapsed, setRightCollapsed] = useState(false);
+  const [bottomCollapsed, setBottomCollapsed] = useState(false);
+  const [layoutHydrated, setLayoutHydrated] = useState(false);
   const requestIdRef = useRef(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    const frameId = window.requestAnimationFrame(() => {
+      if (cancelled) return;
+
+      try {
+        const stored = window.localStorage.getItem(WORKBENCH_LAYOUT_STORAGE_KEY);
+        if (stored) {
+          const parsed = JSON.parse(stored) as Partial<WorkbenchLayoutPreferences>;
+          if (typeof parsed.leftWidth === "number") {
+            setLeftSidebarWidth(clampNumber(parsed.leftWidth, 220, 420));
+          }
+          if (typeof parsed.rightWidth === "number") {
+            setRightSidebarWidth(clampNumber(parsed.rightWidth, 300, 520));
+          }
+          if (typeof parsed.bottomHeight === "number") {
+            setBottomPanelHeight(clampNumber(parsed.bottomHeight, 180, 520));
+          }
+          if (typeof parsed.leftCollapsed === "boolean") {
+            setLeftCollapsed(parsed.leftCollapsed);
+          }
+          if (typeof parsed.rightCollapsed === "boolean") {
+            setRightCollapsed(parsed.rightCollapsed);
+          }
+          if (typeof parsed.bottomCollapsed === "boolean") {
+            setBottomCollapsed(parsed.bottomCollapsed);
+          }
+        }
+      } catch {
+        // A malformed local preference must never prevent the workbench from loading.
+      } finally {
+        if (!cancelled) setLayoutHydrated(true);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(frameId);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!layoutHydrated) return;
+    const preferences: WorkbenchLayoutPreferences = {
+      leftWidth: leftSidebarWidth,
+      rightWidth: rightSidebarWidth,
+      bottomHeight: bottomPanelHeight,
+      leftCollapsed,
+      rightCollapsed,
+      bottomCollapsed,
+    };
+    try {
+      window.localStorage.setItem(WORKBENCH_LAYOUT_STORAGE_KEY, JSON.stringify(preferences));
+    } catch {
+      // Layout persistence is optional; browser storage restrictions must not break the UI.
+    }
+  }, [
+    bottomCollapsed,
+    bottomPanelHeight,
+    layoutHydrated,
+    leftCollapsed,
+    leftSidebarWidth,
+    rightCollapsed,
+    rightSidebarWidth,
+  ]);
+
+  const resetWorkbenchLayout = useCallback(() => {
+    setLeftSidebarWidth(DEFAULT_LEFT_WIDTH);
+    setRightSidebarWidth(DEFAULT_RIGHT_WIDTH);
+    setBottomPanelHeight(DEFAULT_BOTTOM_HEIGHT);
+    setLeftCollapsed(false);
+    setRightCollapsed(false);
+    setBottomCollapsed(false);
+  }, []);
+
+  useEffect(() => {
+    function handleWorkbenchShortcut(event: KeyboardEvent) {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest("input, textarea, select, [contenteditable='true']")) return;
+      if (!event.altKey || event.ctrlKey || event.metaKey) return;
+
+      if (event.key === "1") {
+        event.preventDefault();
+        setLeftCollapsed((value) => !value);
+      } else if (event.key === "2") {
+        event.preventDefault();
+        setRightCollapsed((value) => !value);
+      } else if (event.key === "3") {
+        event.preventDefault();
+        setBottomCollapsed((value) => !value);
+      } else if (event.key === "0") {
+        event.preventDefault();
+        resetWorkbenchLayout();
+      }
+    }
+
+    window.addEventListener("keydown", handleWorkbenchShortcut);
+    return () => window.removeEventListener("keydown", handleWorkbenchShortcut);
+  }, [resetWorkbenchLayout]);
+
+  const beginResize = useCallback(
+    (target: ResizeTarget, event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      const startX = event.clientX;
+      const startY = event.clientY;
+      const initialLeft = leftSidebarWidth;
+      const initialRight = rightSidebarWidth;
+      const initialBottom = bottomPanelHeight;
+      const body = document.body;
+      const previousCursor = body.style.cursor;
+      const previousUserSelect = body.style.userSelect;
+      body.style.cursor = target === "bottom" ? "row-resize" : "col-resize";
+      body.style.userSelect = "none";
+
+      const handlePointerMove = (moveEvent: PointerEvent) => {
+        if (target === "left") {
+          setLeftSidebarWidth(clampNumber(initialLeft + moveEvent.clientX - startX, 220, 420));
+        } else if (target === "right") {
+          setRightSidebarWidth(clampNumber(initialRight - (moveEvent.clientX - startX), 300, 520));
+        } else {
+          setBottomPanelHeight(clampNumber(initialBottom - (moveEvent.clientY - startY), 180, 520));
+        }
+      };
+
+      const stopResize = () => {
+        window.removeEventListener("pointermove", handlePointerMove);
+        window.removeEventListener("pointerup", stopResize);
+        window.removeEventListener("pointercancel", stopResize);
+        body.style.cursor = previousCursor;
+        body.style.userSelect = previousUserSelect;
+      };
+
+      window.addEventListener("pointermove", handlePointerMove);
+      window.addEventListener("pointerup", stopResize);
+      window.addEventListener("pointercancel", stopResize);
+    },
+    [bottomPanelHeight, leftSidebarWidth, rightSidebarWidth],
+  );
+
+  const workbenchGridStyle = useMemo<WorkbenchGridStyle>(
+    () => ({
+      "--workbench-left": `${leftCollapsed ? COLLAPSED_RAIL_WIDTH : leftSidebarWidth}px`,
+      "--workbench-right": `${rightCollapsed ? COLLAPSED_RAIL_WIDTH : rightSidebarWidth}px`,
+      "--workbench-bottom": `${bottomCollapsed ? COLLAPSED_BOTTOM_HEIGHT : bottomPanelHeight}px`,
+    }),
+    [
+      bottomCollapsed,
+      bottomPanelHeight,
+      leftCollapsed,
+      leftSidebarWidth,
+      rightCollapsed,
+      rightSidebarWidth,
+    ],
+  );
 
   const coverage = useMemo(
     () => coverages.find((item) => item.timeframe === timeframe) ?? null,
@@ -759,6 +958,15 @@ export function MarketWorkspace() {
               </div>
             </div>
             <div className="flex items-center gap-2">
+              <Button
+                variant="ghost"
+                size="sm"
+                className="hidden xl:inline-flex"
+                onClick={resetWorkbenchLayout}
+                title="Réinitialiser la disposition · Alt+0"
+              >
+                Disposition
+              </Button>
               <span className="hidden rounded-md border px-2 py-1 text-[11px] text-muted-foreground xl:inline">
                 API {appConfig.apiBaseUrl}
               </span>
@@ -769,28 +977,51 @@ export function MarketWorkspace() {
           </div>
         </header>
 
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 xl:h-[calc(100vh-73px)] xl:grid-cols-[280px_minmax(0,1fr)_370px] xl:grid-rows-[minmax(0,1fr)_300px] xl:gap-0 xl:p-0">
-          <aside className="order-2 flex min-h-0 flex-col overflow-hidden rounded-xl border bg-muted/10 xl:order-none xl:col-start-1 xl:row-start-1 xl:row-span-2 xl:rounded-none xl:border-y-0 xl:border-l-0">
-            <div className="shrink-0 border-b p-3">
-              <p className="font-semibold">Exploration</p>
-              <p className="text-xs text-muted-foreground">Outils marché et overlays</p>
+        <div
+          className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 xl:h-[calc(100vh-73px)] xl:grid-cols-[var(--workbench-left)_minmax(0,1fr)_var(--workbench-right)] xl:grid-rows-[minmax(0,1fr)_var(--workbench-bottom)] xl:gap-0 xl:p-0"
+          style={workbenchGridStyle}
+        >
+          <aside className="relative order-2 flex min-h-0 flex-col overflow-hidden rounded-xl border bg-muted/10 xl:order-none xl:col-start-1 xl:row-start-1 xl:row-span-2 xl:rounded-none xl:border-y-0 xl:border-l-0">
+            <div className={`shrink-0 border-b ${leftCollapsed ? "flex justify-center p-2" : "p-3"}`}>
+              {leftCollapsed ? (
+                <Button type="button" size="sm" variant="ghost" className="h-8 w-8 p-0" onClick={() => setLeftCollapsed(false)} title="Déployer Exploration · Alt+1">»</Button>
+              ) : (
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <p className="font-semibold">Exploration</p>
+                    <p className="text-xs text-muted-foreground">Outils marché et overlays</p>
+                  </div>
+                  <Button type="button" size="sm" variant="ghost" className="h-8 w-8 p-0" onClick={() => setLeftCollapsed(true)} title="Replier Exploration · Alt+1">«</Button>
+                </div>
+              )}
             </div>
-            <nav className="shrink-0 space-y-1 border-b p-2">
-              <SidebarNavButton label="Marché" active={leftTool === "market"} onClick={() => setLeftTool("market")} />
-              <SidebarNavButton label="Indicateurs" active={leftTool === "indicators"} onClick={() => setLeftTool("indicators")} />
-              <SidebarNavButton label="Markers" active={leftTool === "markers"} onClick={() => setLeftTool("markers")} />
-              <SidebarNavButton label="Figures chartistes" active={leftTool === "patterns"} onClick={() => setLeftTool("patterns")} />
-              <SidebarNavButton
-                label="Analyses sauvegardées / Runs"
-                active={leftTool === "explorer"}
-                onClick={() => {
-                  setLeftTool("explorer");
-                  setBottomTab("explorer");
-                }}
-              />
-            </nav>
 
-            <div className="min-h-0 flex-1 overflow-y-auto p-3">
+            {leftCollapsed ? (
+              <nav className="flex min-h-0 flex-1 flex-col items-center gap-2 overflow-y-auto py-2">
+                <SidebarRailButton label="M" title="Marché" active={leftTool === "market"} onClick={() => { setLeftTool("market"); setLeftCollapsed(false); }} />
+                <SidebarRailButton label="I" title="Indicateurs" active={leftTool === "indicators"} onClick={() => { setLeftTool("indicators"); setLeftCollapsed(false); }} />
+                <SidebarRailButton label="Mk" title="Markers" active={leftTool === "markers"} onClick={() => { setLeftTool("markers"); setLeftCollapsed(false); }} />
+                <SidebarRailButton label="F" title="Figures chartistes" active={leftTool === "patterns"} onClick={() => { setLeftTool("patterns"); setLeftCollapsed(false); }} />
+                <SidebarRailButton label="A" title="Analyses sauvegardées / Runs" active={leftTool === "explorer"} onClick={() => { setLeftTool("explorer"); setBottomTab("explorer"); setLeftCollapsed(false); }} />
+              </nav>
+            ) : (
+              <>
+                <nav className="shrink-0 space-y-1 border-b p-2">
+                  <SidebarNavButton label="Marché" active={leftTool === "market"} onClick={() => setLeftTool("market")} />
+                  <SidebarNavButton label="Indicateurs" active={leftTool === "indicators"} onClick={() => setLeftTool("indicators")} />
+                  <SidebarNavButton label="Markers" active={leftTool === "markers"} onClick={() => setLeftTool("markers")} />
+                  <SidebarNavButton label="Figures chartistes" active={leftTool === "patterns"} onClick={() => setLeftTool("patterns")} />
+                  <SidebarNavButton
+                    label="Analyses sauvegardées / Runs"
+                    active={leftTool === "explorer"}
+                    onClick={() => {
+                      setLeftTool("explorer");
+                      setBottomTab("explorer");
+                    }}
+                  />
+                </nav>
+
+                <div className="min-h-0 flex-1 overflow-y-auto p-3">
               {leftTool === "market" ? (
                 <div className="space-y-3">
                   <div className="grid grid-cols-2 gap-2">
@@ -961,7 +1192,10 @@ export function MarketWorkspace() {
                   <Button type="button" variant="outline" className="w-full" onClick={handleNewAnalysisDraft}>Nouveau brouillon</Button>
                 </div>
               ) : null}
-            </div>
+                </div>
+              </>
+            )}
+            {!leftCollapsed ? <ResizeHandle axis="x" side="end" onPointerDown={(event) => beginResize("left", event)} /> : null}
           </aside>
 
           <section className="order-1 min-h-[560px] overflow-hidden rounded-xl border bg-background xl:order-none xl:col-start-2 xl:row-start-1 xl:min-h-0 xl:rounded-none xl:border-t-0 xl:border-l-0">
@@ -1036,47 +1270,71 @@ export function MarketWorkspace() {
             </div>
           </section>
 
-          <aside className="order-3 min-h-[620px] overflow-hidden rounded-xl border bg-background xl:order-none xl:col-start-3 xl:row-start-1 xl:row-span-2 xl:min-h-0 xl:rounded-none xl:border-y-0 xl:border-r-0 xl:border-l-0">
-            {timeframe ? (
-              <ForwardAnalysisPanel
-                key={`${timeframe}:${loadedDefinition?.definition_key ?? "draft"}:${loadedDefinition?.revision ?? 0}:${loadedDefinitionToken}`}
-                timeframe={timeframe}
-                indicatorRegistry={indicatorRegistry}
-                eventRegistry={eventRegistry}
-                patternRegistry={patternRegistry}
-                initialDefinition={loadedDefinition}
-                variant="sidebar"
-                onResultChange={(result) => {
-                  setForwardResult(result);
-                  setBottomTab("results");
-                }}
-              />
-            ) : null}
+          <aside className="relative order-3 min-h-[620px] overflow-hidden rounded-xl border bg-background xl:order-none xl:col-start-3 xl:row-start-1 xl:row-span-2 xl:min-h-0 xl:rounded-none xl:border-y-0 xl:border-r-0 xl:border-l-0">
+            {rightCollapsed ? (
+              <div className="flex h-full min-h-0 flex-col items-center gap-3 py-2">
+                <Button type="button" size="sm" variant="ghost" className="h-8 w-8 p-0" onClick={() => setRightCollapsed(false)} title="Déployer le panneau de contrôle · Alt+2">«</Button>
+                <button type="button" className="rounded-md border px-2 py-3 text-[11px] font-medium [writing-mode:vertical-rl]" onClick={() => setRightCollapsed(false)} title="Déployer le panneau de contrôle">Analyse</button>
+              </div>
+            ) : (
+              <>
+                <div className="flex h-full min-h-0 flex-col">
+                  <div className="flex shrink-0 items-center justify-end border-b px-2 py-1">
+                    <Button type="button" size="sm" variant="ghost" className="h-7 w-8 p-0" onClick={() => setRightCollapsed(true)} title="Replier le panneau de contrôle · Alt+2">»</Button>
+                  </div>
+                  <div className="min-h-0 flex-1 overflow-hidden">
+                    {timeframe ? (
+                      <ForwardAnalysisPanel
+                        key={`${timeframe}:${loadedDefinition?.definition_key ?? "draft"}:${loadedDefinition?.revision ?? 0}:${loadedDefinitionToken}`}
+                        timeframe={timeframe}
+                        indicatorRegistry={indicatorRegistry}
+                        eventRegistry={eventRegistry}
+                        patternRegistry={patternRegistry}
+                        initialDefinition={loadedDefinition}
+                        variant="sidebar"
+                        onResultChange={(result) => {
+                          setForwardResult(result);
+                          setBottomTab("results");
+                          setBottomCollapsed(false);
+                        }}
+                      />
+                    ) : null}
+                  </div>
+                </div>
+                <ResizeHandle axis="x" side="start" onPointerDown={(event) => beginResize("right", event)} />
+              </>
+            )}
           </aside>
 
-          <section className="order-4 min-h-[300px] overflow-hidden rounded-xl border bg-background xl:order-none xl:col-start-2 xl:row-start-2 xl:min-h-0 xl:rounded-none xl:border-b-0 xl:border-l-0">
+          <section className="relative order-4 min-h-[300px] overflow-hidden rounded-xl border bg-background xl:order-none xl:col-start-2 xl:row-start-2 xl:min-h-0 xl:rounded-none xl:border-b-0 xl:border-l-0">
+            {!bottomCollapsed ? <ResizeHandle axis="y" side="start" onPointerDown={(event) => beginResize("bottom", event)} /> : null}
             <div className="flex h-full min-h-0 flex-col">
               <div className="flex shrink-0 items-center justify-between border-b px-2 pt-1">
-                <div className="flex min-w-0 gap-1">
-                  <BottomTabButton label="Résultats" active={bottomTab === "results"} onClick={() => setBottomTab("results")} />
-                  <BottomTabButton label="Occurrences" active={bottomTab === "occurrences"} onClick={() => setBottomTab("occurrences")} />
-                  <BottomTabButton label="Bibliothèque / comparaison" active={bottomTab === "explorer"} onClick={() => setBottomTab("explorer")} />
+                <div className="flex min-w-0 gap-1 overflow-x-auto">
+                  <BottomTabButton label="Résultats" active={bottomTab === "results"} onClick={() => { setBottomTab("results"); setBottomCollapsed(false); }} />
+                  <BottomTabButton label="Occurrences" active={bottomTab === "occurrences"} onClick={() => { setBottomTab("occurrences"); setBottomCollapsed(false); }} />
+                  <BottomTabButton label="Bibliothèque / comparaison" active={bottomTab === "explorer"} onClick={() => { setBottomTab("explorer"); setBottomCollapsed(false); }} />
                 </div>
-                <div className="hidden pr-2 text-[11px] text-muted-foreground sm:block">Le graphique reste visible pendant l&apos;exploration.</div>
+                <div className="flex shrink-0 items-center gap-2 pl-2">
+                  <span className="hidden text-[11px] text-muted-foreground 2xl:inline">Alt+1 / 2 / 3 · replier · Alt+0 · reset</span>
+                  <Button type="button" size="sm" variant="ghost" className="h-7 w-8 p-0" onClick={() => setBottomCollapsed((value) => !value)} title="Replier/déployer le panneau inférieur · Alt+3">{bottomCollapsed ? "⌃" : "⌄"}</Button>
+                </div>
               </div>
-              <div className="min-h-0 flex-1 overflow-auto p-2">
-                {bottomTab === "results" ? <ForwardAnalysisResultsPanel result={forwardResult} view="summary" /> : null}
-                {bottomTab === "occurrences" ? <ForwardAnalysisResultsPanel result={forwardResult} view="occurrences" /> : null}
-                {bottomTab === "explorer" && timeframe ? (
-                  <ContextExplorerPanel
-                    key={`explorer:${timeframe}`}
-                    timeframe={timeframe}
-                    onLoadRevision={handleLoadAnalysisRevision}
-                    onNewDraft={handleNewAnalysisDraft}
-                    onFocusOccurrence={(anchorTime) => void handleFocusAnalysisOccurrence(anchorTime)}
-                  />
-                ) : null}
-              </div>
+              {!bottomCollapsed ? (
+                <div className="min-h-0 flex-1 overflow-auto p-2">
+                  {bottomTab === "results" ? <ForwardAnalysisResultsPanel result={forwardResult} view="summary" /> : null}
+                  {bottomTab === "occurrences" ? <ForwardAnalysisResultsPanel result={forwardResult} view="occurrences" /> : null}
+                  {bottomTab === "explorer" && timeframe ? (
+                    <ContextExplorerPanel
+                      key={`explorer:${timeframe}`}
+                      timeframe={timeframe}
+                      onLoadRevision={handleLoadAnalysisRevision}
+                      onNewDraft={handleNewAnalysisDraft}
+                      onFocusOccurrence={(anchorTime) => void handleFocusAnalysisOccurrence(anchorTime)}
+                    />
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           </section>
         </div>
@@ -1085,6 +1343,62 @@ export function MarketWorkspace() {
   );
 }
 
+
+function ResizeHandle({
+  axis,
+  side,
+  onPointerDown,
+}: {
+  axis: "x" | "y";
+  side: "start" | "end";
+  onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void;
+}) {
+  const position =
+    axis === "x"
+      ? side === "start"
+        ? "-left-1 top-0 h-full w-2 cursor-col-resize"
+        : "-right-1 top-0 h-full w-2 cursor-col-resize"
+      : side === "start"
+        ? "-top-1 left-0 h-2 w-full cursor-row-resize"
+        : "-bottom-1 left-0 h-2 w-full cursor-row-resize";
+
+  return (
+    <div
+      role="separator"
+      aria-orientation={axis === "x" ? "vertical" : "horizontal"}
+      className={`absolute z-40 hidden touch-none select-none xl:block ${position}`}
+      onPointerDown={onPointerDown}
+    >
+      <div className={`absolute bg-border/70 transition hover:bg-foreground/30 ${axis === "x" ? "left-1/2 top-0 h-full w-px -translate-x-1/2" : "left-0 top-1/2 h-px w-full -translate-y-1/2"}`} />
+    </div>
+  );
+}
+
+function SidebarRailButton({
+  label,
+  title,
+  active,
+  onClick,
+}: {
+  label: string;
+  title: string;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`flex h-9 w-9 items-center justify-center rounded-md border text-[11px] font-semibold transition ${
+        active ? "border-foreground/20 bg-background shadow-sm" : "border-transparent text-muted-foreground hover:border-border hover:bg-background/60 hover:text-foreground"
+      }`}
+      onClick={onClick}
+      title={title}
+      aria-label={title}
+    >
+      {label}
+    </button>
+  );
+}
 
 function SidebarNavButton({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
   return (

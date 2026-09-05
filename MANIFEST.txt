@@ -1,12 +1,7 @@
-P7C-B ZigZag Frontend — overlay minimal
+P7D — Workbench UX polish (frontend only)
 
 CURRENT_STATE.md
 ROADMAP.md
-P7C_B_APPLY.md
+P7D_APPLY.md
 docs/10_FRONTEND.md
-docs/13_ZIGZAG.md
 frontend/src/components/market/MarketWorkspace.tsx
-frontend/src/components/market/TradingViewChart.tsx
-frontend/src/lib/zigzag/api.ts
-frontend/src/lib/zigzag/structure.ts
-frontend/src/lib/zigzag/types.ts

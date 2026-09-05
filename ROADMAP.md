@@ -105,29 +105,19 @@ Stratégies, backtests, scanner, trades, positions, PnL et ML.
 
 Périmètre frontend uniquement. Une fois validé, P7B peut être commit/tagué comme jalon final du Context Explorer frontend.
 
+### P7C — ZigZag
 
-## P7C — ZigZag [~]
+- [x] P7C-A backend causal ATR14 × 2.0 — tag `p7c-a-zigzag-backend` (`1e1da7d`)
+- [x] P7C-B frontend overlay — `make frontend-check` validé
 
-### P7C-A — Backend [x]
+### P7D — Workbench UX polish
 
-- [x] ZigZag causal ATR14 × 2.0
-- [x] séparation `pivot_time` / `confirmed_at`
-- [x] stockage `zigzag_swings`
-- [x] API registry/status/swings
-- [x] CLI `zigzag-build`
-- [x] tests causalité / OHLC ambigu / provenance
-- [x] `make backend-check` local
-- [x] build réel `1d` : 262 swings, 131 highs / 131 lows
-- [x] tag `p7c-a-zigzag-backend` (`1e1da7d`)
-
-### P7C-B — Frontend [~]
-
-- [x] API adapter + types ZigZag
-- [x] ligne ZigZag sur TradingView
-- [x] labels HH/LH/HL/LL optionnels
-- [x] pivots optionnels
-- [x] sidebar causalité pivot / confirmation / amplitude
-- [x] intégration chart-first
+- [x] sidebars redimensionnables sur desktop
+- [x] panneau inférieur redimensionnable
+- [x] repli/déploiement indépendant
+- [x] préférences de layout persistées dans `localStorage`
+- [x] raccourcis Alt+1 / Alt+2 / Alt+3 / Alt+0
 - [ ] `make frontend-check` local
-- [ ] smoke test visuel sur `1d`
-- [ ] tag `p7c-b-zigzag-frontend`
+- [ ] smoke test visuel puis commit/tag éventuel
+
+P7D reste frontend uniquement. La phase suivante recommandée est P8 Pattern Validation & Calibration.

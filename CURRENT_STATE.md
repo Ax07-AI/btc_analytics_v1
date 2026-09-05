@@ -4,9 +4,9 @@
 
 ## État global
 
-- **Phase actuelle** : `P7C-B — ZigZag Frontend`.
-- **Statut** : P7C-A validé et tagué ; P7C-B implémenté en overlay frontend et en attente de `frontend-check` local.
-- **Dernier jalon validé** : `p7c-a-zigzag-backend` (`1e1da7d`).
+- **Phase actuelle** : `P7B — Context Explorer Frontend / chart-first UX`.
+- **Statut** : fonctions P7B validées ; refonte UI chart-first en patch P7B.1 à valider localement avant commit/tag P7B.
+- **Dernier jalon validé** : `p7a-context-explorer-backend` (`3b0d7f7`).
 - **Instrument canonique** : Binance Spot `BTCUSDC`.
 - **Backend** : FastAPI + SQLAlchemy + Alembic.
 - **Frontend** : Next.js + TypeScript + pnpm + shadcn/ui + TradingView Lightweight Charts™.
@@ -180,28 +180,8 @@ Refonte frontend uniquement demandée après smoke tests P7B :
 
 Aucun changement backend ou migration.
 
+## P7C / P7D — Structure et UX
 
-## P7C-A — ZigZag Backend
-
-Ajout d'un indicateur structurel ZigZag causal séparé des pivots P5.
-
-Contrat canonique `p7c.v1` :
-
-```text
-ATR14 Wilder
-reversal = 2.0 × ATR au pivot candidat
-pivot_time != confirmed_at
-closed candles only
-```
-
-Stockage : `zigzag_swings`, migration `0009_zigzag`.
-
-API : `/api/v1/zigzag/registry`, `/status`, `/swings`.
-
-Le lot P7C-A ne modifie ni les figures P5, ni les events, ni le Context Explorer.
-
-Validation locale P7C-A : Ruff PASS, mypy PASS sur 86 sources, 49 tests PASS, build réel `1d` = 262 swings (131 highs / 131 lows). Tag : `p7c-a-zigzag-backend` (`1e1da7d`).
-
-## P7C-B — ZigZag Frontend
-
-Overlay frontend uniquement : ligne ZigZag TradingView, labels structurels HH/LH/HL/LL, pivots optionnels et inspecteur causal `pivot_time → confirmed_at` dans la sidebar gauche chart-first. Aucun calcul ZigZag n'est fait dans le navigateur et P5 reste inchangé.
+- P7C-A ZigZag Backend : tag `p7c-a-zigzag-backend` (`1e1da7d`), migration `0009_zigzag`, 49 tests backend PASS, ZigZag canonique ATR14 × 2.0 ; sur `1d` : 262 swings, 131 highs, 131 lows.
+- P7C-B ZigZag Frontend : `make frontend-check` PASS ; overlay ZigZag, labels HH/HL/LH/LL et inspection pivot/confirmation intégrés au workbench chart-first. Tag frontend encore à poser si souhaité avant P8.
+- P7D Workbench UX polish : patch frontend en cours de validation locale ; redimensionnement/repli/persistance de la disposition, sans changement analytique ni backend.

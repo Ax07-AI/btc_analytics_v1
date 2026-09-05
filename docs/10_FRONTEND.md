@@ -253,30 +253,27 @@ Le Context Explorer est placé dans le panneau inférieur afin que la bibliothè
 Sous le breakpoint desktop, les mêmes zones se réempilent : chart d'abord, puis exploration, contrôle d'analyse et panneau inférieur. Aucun comportement analytique n'est supprimé.
 
 
-## P7C-B — ZigZag frontend
+## P7D — Workbench UX polish
 
-Le workbench chart-first charge le ZigZag causal P7C-A depuis FastAPI pour la même fenêtre temporelle que les bougies.
+P7D stabilise le workbench chart-first sans modifier les données ni les contrats API.
 
-### Contrat visuel
+Sur desktop, les trois surfaces auxiliaires sont redimensionnables :
 
-- la ligne relie les swings confirmés à leur `pivot_time` ;
-- le navigateur ne recalcule aucun pivot ;
-- les labels structurels sont dérivés uniquement des swings retournés par l'API : `HH`, `LH`, `HL`, `LL` ;
-- le premier high/low visible dans une fenêtre peut rester étiqueté `H` / `L`, car le swing comparable précédent peut être hors fenêtre ;
-- la sidebar montre séparément `pivot_time` et `confirmed_at` afin de rendre la causalité explicite.
+- largeur de la sidebar Exploration ;
+- largeur du panneau de contrôle Forward Analysis ;
+- hauteur du panneau inférieur.
 
-Le ZigZag est un overlay structurel dédié et n'est pas injecté artificiellement dans le registry P4 des séries indicateurs.
+Les dimensions sont bornées pour empêcher une zone de rendre le chart inutilisable. Chaque zone peut aussi être repliée indépendamment. Les préférences sont persistées localement sous la clé `btc-analytics:workbench-layout:v1` et ne contiennent aucune donnée analytique.
 
-### UX chart-first
+Raccourcis :
 
-Dans `Exploration → Indicateurs`, une carte `Structure · ZigZag` expose :
+```text
+Alt+1  replier/déployer Exploration
+Alt+2  replier/déployer Analyse
+Alt+3  replier/déployer le panneau inférieur
+Alt+0  restaurer la disposition par défaut
+```
 
-- afficher / masquer la ligne ;
-- afficher les labels `HH/HL/LH/LL` ;
-- afficher les pivots ;
-- nombre de swings/highs/lows ;
-- seuil canonique ATR ;
-- dernière confirmation ;
-- détails des derniers swings chargés.
+Les raccourcis sont ignorés lorsqu'un champ de saisie, un select ou un élément éditable possède le focus.
 
-Un bouton rapide `ZigZag` est également disponible au-dessus du chart.
+Sous le breakpoint desktop, le layout empilé existant reste prioritaire ; les poignées de redimensionnement sont masquées.
