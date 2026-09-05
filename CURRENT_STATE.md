@@ -4,9 +4,9 @@
 
 ## État global
 
-- **Phase actuelle** : `P7A — Context Explorer Backend`.
-- **Statut** : implémenté dans le lot P7A ; validation locale utilisateur requise avant commit/tag.
-- **Dernier jalon validé** : `p6b-forward-analysis-frontend` (`e14d74c`).
+- **Phase actuelle** : `P7B — Context Explorer Frontend / chart-first UX`.
+- **Statut** : fonctions P7B validées ; refonte UI chart-first en patch P7B.1 à valider localement avant commit/tag P7B.
+- **Dernier jalon validé** : `p7a-context-explorer-backend` (`3b0d7f7`).
 - **Instrument canonique** : Binance Spot `BTCUSDC`.
 - **Backend** : FastAPI + SQLAlchemy + Alembic.
 - **Frontend** : Next.js + TypeScript + pnpm + shadcn/ui + TradingView Lightweight Charts™.
@@ -22,6 +22,7 @@
 - P5 Chart Patterns — tag `p5-chart-patterns`; moteur P5.v2 utilisable mais expérimental et à recalibrer plus tard.
 - P6A Forward Analysis Backend — tag `p6a-forward-analysis-backend` (`43e1b79`).
 - P6B Forward Analysis Frontend — tag `p6b-forward-analysis-frontend` (`e14d74c`).
+- P7A Context Explorer Backend — tag `p7a-context-explorer-backend` (`3b0d7f7`).
 
 ## P6 — analytique validée
 
@@ -134,9 +135,6 @@ Migration : `0008_context_explorer`.
 
 Validation du lot reconstruit : 45 tests PASS, compileall PASS, migration `0001→0008→0007→0008` PASS. Ruff/mypy restent à valider dans l'environnement local utilisateur.
 
-## Prochaine étape après validation P7A
-
-`P7B — Context Explorer Frontend`, lot frontend séparé : bibliothèque de définitions, historique des révisions, duplication, archivage, lancement d'une révision et comparaison visuelle des runs.
 
 ## Garde-fous
 
@@ -146,3 +144,38 @@ Validation du lot reconstruit : 45 tests PASS, compileall PASS, migration `0001�
 - aucun buy/sell/position/trade/PnL ;
 - les figures P5 restent expérimentales ;
 - P7A ne contient aucun fichier frontend.
+
+## P7B — Context Explorer Frontend
+
+Statut : **fonctionnellement validé ; patch P7B.1 chart-first en attente de validation locale avant tag**.
+
+Ajouts frontend :
+
+- bibliothèque des définitions P7A ;
+- historique des révisions ;
+- chargement exact d'une révision dans P6B ;
+- sauvegarde d'un run comme définition ;
+- création d'une nouvelle révision depuis un run ;
+- duplication, archivage et réactivation ;
+- exécution d'une révision et résumé des outcomes ;
+- navigateur des runs et comparaison 2–8 runs ;
+- navigation d'une occurrence vers le chart ;
+- filtre `all/native_only/synthetic_only` dans Forward Analysis ;
+- interprétation explicite des plages `datetime-local` en UTC.
+
+Aucun changement backend ni migration dans P7B.
+
+
+### P7B.1 — UI chart-first
+
+Refonte frontend uniquement demandée après smoke tests P7B :
+
+- graphique permanent au centre sur desktop ;
+- sidebar gauche pour marché / indicateurs / markers / patterns ;
+- sidebar droite pour le builder Forward Analysis ;
+- panneau inférieur pour Résultats / Occurrences / Bibliothèque-comparaison ;
+- scroll indépendant par zone ;
+- chart compact dans le workbench, sans changement de calcul ni d'API ;
+- navigation occurrence → chart conservée.
+
+Aucun changement backend ou migration.

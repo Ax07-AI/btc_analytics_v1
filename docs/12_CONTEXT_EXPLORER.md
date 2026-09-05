@@ -107,3 +107,26 @@ POST /api/v1/analysis/compare-runs
 ```
 
 La route P6 existante `GET /api/v1/analysis/runs/{run_key}` reste disponible et expose désormais les métadonnées P7A additionnelles.
+
+## Frontend P7B
+
+Le frontend utilise les `analysis_runs` persistés comme pont entre le builder libre P6B et les définitions versionnées P7A. Cela évite de reconstruire côté navigateur une définition différente de celle réellement exécutée.
+
+Workflow recommandé :
+
+```text
+Builder P6B
+  -> run persisté
+  -> sauvegarder comme définition OU nouvelle révision
+  -> révision immuable
+  -> recharger dans le builder / rejouer
+  -> comparer plusieurs runs
+```
+
+Une occurrence issue du replay d'une révision peut être ouverte sur le chart. Le workspace recharge environ 90 bougies avant et après l'anchor (dans les limites de la couverture), puis centre Lightweight Charts sur la date ciblée.
+
+Limites volontaires P7B :
+
+- les listes chargent jusqu'à 100 définitions/runs ; pagination complète reportée au hardening ;
+- le panneau de replay affiche au maximum 30 occurrences, tandis que les statistiques restent calculées sur toutes les occurrences ;
+- les runs `query_kind=anchors` restent comparables mais ne peuvent pas être convertis en définition P7A, qui accepte uniquement `context` et `sequence`.

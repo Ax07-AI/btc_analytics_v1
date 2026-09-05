@@ -13,8 +13,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Separator } from "@/components/ui/separator";
+import type { AnalysisDefinitionRevision } from "@/lib/context-explorer/types";
 import { runForwardAnalysis } from "@/lib/forward-analysis/api";
 import type {
+  AnchorProvenanceFilter,
   AnchorSpec,
   ConditionKind,
   ConditionSpec,
@@ -52,6 +54,9 @@ type ForwardAnalysisPanelProps = {
   indicatorRegistry: RegistryIndicator[];
   eventRegistry: RegistryEvent[];
   patternRegistry: RegistryPattern[];
+  initialDefinition?: AnalysisDefinitionRevision | null;
+  variant?: "card" | "sidebar";
+  onResultChange?: (result: ForwardAnalysisResponse | null) => void;
 };
 
 type QueryMode = "context" | "sequence";
@@ -152,6 +157,43 @@ function newSequenceStep(
   };
 }
 
+
+function toLocalInput(value: string | undefined): string {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const pad = (number: number) => String(number).padStart(2, "0");
+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}T${pad(date.getUTCHours())}:${pad(date.getUTCMinutes())}`;
+}
+
+function conditionDraftFromSpec(id: number, spec: ConditionSpec): ConditionDraft {
+  return {
+    id,
+    kind: spec.kind,
+    indicatorKey: spec.indicator_key ?? "",
+    op: spec.op ?? "gt",
+    value: spec.value == null ? "" : String(spec.value),
+    minValue: spec.min_value == null ? "" : String(spec.min_value),
+    maxValue: spec.max_value == null ? "" : String(spec.max_value),
+    eventType: spec.event_type ?? "",
+    patternType: spec.pattern_type ?? "",
+    status: spec.status ?? "confirmed",
+    withinPreviousBars: String(spec.within_previous_bars ?? 0),
+    minQualityScore: spec.min_quality_score == null ? "" : String(spec.min_quality_score),
+  };
+}
+
+function sequenceStepDraftFromSpec(id: number, spec: SequenceStepSpec): SequenceStepDraft {
+  return {
+    id,
+    kind: spec.item.kind,
+    eventType: spec.item.event_type ?? "",
+    patternType: spec.item.pattern_type ?? "",
+    status: spec.item.status ?? "confirmed",
+    withinBars: spec.within_bars == null ? "" : String(spec.within_bars),
+  };
+}
+
 function numberFromText(value: string, label: string): number {
   const parsed = Number(value.replace(",", "."));
   if (!Number.isFinite(parsed)) throw new Error(`${label} doit être un nombre valide.`);
@@ -195,8 +237,8 @@ function optionalThreshold(value: string, label: string): number | undefined {
 
 function toIso(localValue: string): string | undefined {
   if (!localValue) return undefined;
-  const date = new Date(localValue);
-  if (Number.isNaN(date.getTime())) throw new Error("Plage temporelle invalide.");
+  const date = new Date(`${localValue}Z`);
+  if (Number.isNaN(date.getTime())) throw new Error("Plage temporelle UTC invalide.");
   return date.toISOString();
 }
 
@@ -242,27 +284,59 @@ export function ForwardAnalysisPanel({
   indicatorRegistry,
   eventRegistry,
   patternRegistry,
+  initialDefinition = null,
+  variant = "card",
+  onResultChange,
 }: ForwardAnalysisPanelProps) {
-  const [mode, setMode] = useState<QueryMode>("context");
-  const [anchorKind, setAnchorKind] = useState<"event" | "pattern_transition">("event");
-  const [anchorEventType, setAnchorEventType] = useState("");
-  const [anchorPatternType, setAnchorPatternType] = useState("");
-  const [anchorPatternStatus, setAnchorPatternStatus] = useState<PatternStatus>("confirmed");
-  const [conditions, setConditions] = useState<ConditionDraft[]>(() => [
-    newCondition(1, indicatorRegistry, eventRegistry, patternRegistry),
-  ]);
-  const [sequenceSteps, setSequenceSteps] = useState<SequenceStepDraft[]>(() => [
-    newSequenceStep(1, eventRegistry, patternRegistry, "rsi_cross_50_up", ""),
-    newSequenceStep(2, eventRegistry, patternRegistry, "ema_20_cross_50_up", "20"),
-  ]);
-  const [finalConditions, setFinalConditions] = useState<ConditionDraft[]>([]);
-  const [nextDraftId, setNextDraftId] = useState(10);
-  const [fromTime, setFromTime] = useState("");
-  const [toTime, setToTime] = useState("");
-  const [maxOccurrences, setMaxOccurrences] = useState("500");
-  const [horizonsText, setHorizonsText] = useState("1, 3, 5, 10, 20");
-  const [firstHitUp, setFirstHitUp] = useState("2");
-  const [firstHitDown, setFirstHitDown] = useState("2");
+  const initialContext = initialDefinition?.query_kind === "context"
+    ? (initialDefinition.definition as import("@/lib/forward-analysis/types").ContextResolveRequest)
+    : null;
+  const initialSequence = initialDefinition?.query_kind === "sequence"
+    ? (initialDefinition.definition as import("@/lib/forward-analysis/types").SequenceResolveRequest)
+    : null;
+  const initialAnchor = initialContext?.anchor ?? null;
+  const initialRange = initialContext?.range ?? initialSequence?.range;
+  const [mode, setMode] = useState<QueryMode>(initialDefinition?.query_kind ?? "context");
+  const [anchorKind, setAnchorKind] = useState<"event" | "pattern_transition">(initialAnchor?.kind ?? "event");
+  const [anchorEventType, setAnchorEventType] = useState(initialAnchor?.event_type ?? "");
+  const [anchorPatternType, setAnchorPatternType] = useState(initialAnchor?.pattern_type ?? "");
+  const [anchorPatternStatus, setAnchorPatternStatus] = useState<PatternStatus>(initialAnchor?.status ?? "confirmed");
+  const [conditions, setConditions] = useState<ConditionDraft[]>(() =>
+    initialContext
+      ? initialContext.conditions.map((item, index) => conditionDraftFromSpec(index + 1, item))
+      : [newCondition(1, indicatorRegistry, eventRegistry, patternRegistry)],
+  );
+  const [sequenceSteps, setSequenceSteps] = useState<SequenceStepDraft[]>(() =>
+    initialSequence
+      ? initialSequence.steps.map((item, index) => sequenceStepDraftFromSpec(index + 1, item))
+      : [
+          newSequenceStep(1, eventRegistry, patternRegistry, "rsi_cross_50_up", ""),
+          newSequenceStep(2, eventRegistry, patternRegistry, "ema_20_cross_50_up", "20"),
+        ],
+  );
+  const [finalConditions, setFinalConditions] = useState<ConditionDraft[]>(() =>
+    initialSequence?.final_conditions.map((item, index) => conditionDraftFromSpec(100 + index, item)) ?? [],
+  );
+  const [nextDraftId, setNextDraftId] = useState(200);
+  const [fromTime, setFromTime] = useState(toLocalInput(initialRange?.from));
+  const [toTime, setToTime] = useState(toLocalInput(initialRange?.to));
+  const [maxOccurrences, setMaxOccurrences] = useState(String(initialContext?.max_occurrences ?? initialSequence?.max_occurrences ?? 500));
+  const [horizonsText, setHorizonsText] = useState(initialDefinition?.horizons.join(", ") ?? "1, 3, 5, 10, 20");
+  const [firstHitUp, setFirstHitUp] = useState(
+    initialDefinition
+      ? initialDefinition.thresholds.first_hit_up_pct == null
+        ? ""
+        : String(initialDefinition.thresholds.first_hit_up_pct)
+      : "2",
+  );
+  const [firstHitDown, setFirstHitDown] = useState(
+    initialDefinition
+      ? initialDefinition.thresholds.first_hit_down_pct == null
+        ? ""
+        : String(initialDefinition.thresholds.first_hit_down_pct)
+      : "2",
+  );
+  const [anchorProvenanceFilter, setAnchorProvenanceFilter] = useState<AnchorProvenanceFilter>(initialDefinition?.anchor_provenance_filter ?? "all");
   const [persistRun, setPersistRun] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -456,6 +530,7 @@ export function ForwardAnalysisPanel({
         first_hit_up_pct: optionalThreshold(firstHitUp, "Seuil haut"),
         first_hit_down_pct: optionalThreshold(firstHitDown, "Seuil bas"),
         persist_run: persistRun,
+        anchor_provenance_filter: anchorProvenanceFilter,
       };
 
       if (mode === "context") {
@@ -479,12 +554,153 @@ export function ForwardAnalysisPanel({
 
       const response = await runForwardAnalysis(payload);
       setResult(response);
+      onResultChange?.(response);
       setSelectedHorizon(response.horizons.includes(20) ? 20 : response.horizons.at(-1) ?? 1);
     } catch (reason: unknown) {
       setError(reason instanceof Error ? reason.message : "Analyse impossible.");
     } finally {
       setLoading(false);
     }
+  }
+
+  if (variant === "sidebar") {
+    return (
+      <div className="flex h-full min-h-0 flex-col bg-background">
+        <div className="shrink-0 border-b p-4">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="font-semibold">Panneau de contrôle</p>
+              <p className="text-xs text-muted-foreground">{timeframe} · Forward Analysis</p>
+            </div>
+            <div className="flex gap-1">
+              <Button type="button" size="sm" variant={mode === "context" ? "default" : "outline"} onClick={() => setMode("context")}>
+                Contexte
+              </Button>
+              <Button type="button" size="sm" variant={mode === "sequence" ? "default" : "outline"} onClick={() => setMode("sequence")}>
+                Séquence
+              </Button>
+            </div>
+          </div>
+          {initialDefinition ? (
+            <div className="mt-3 rounded-md border bg-muted/20 px-3 py-2 text-xs">
+              <span className="font-medium">{initialDefinition.name}</span> · r{initialDefinition.revision}
+            </div>
+          ) : null}
+        </div>
+
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3">
+          <details open className="rounded-lg border bg-muted/10 p-3">
+            <summary className="cursor-pointer select-none text-sm font-medium">Contexte / Séquence</summary>
+            <div className="mt-3 space-y-3">
+              {mode === "context" ? (
+                <>
+                  <Field label="Type d'anchor">
+                    <select className={SELECT_CLASS} value={anchorKind} onChange={(event) => setAnchorKind(event.currentTarget.value as typeof anchorKind)}>
+                      <option value="event">Événement technique</option>
+                      <option value="pattern_transition">Transition de pattern</option>
+                    </select>
+                  </Field>
+                  {anchorKind === "event" ? (
+                    <Field label="Événement">
+                      <select className={SELECT_CLASS} value={effectiveAnchorEvent} onChange={(event) => setAnchorEventType(event.currentTarget.value)}>
+                        {eventRegistry.map((item) => <option key={item.event_type} value={item.event_type}>{item.label}</option>)}
+                      </select>
+                    </Field>
+                  ) : (
+                    <>
+                      <Field label="Pattern">
+                        <select className={SELECT_CLASS} value={effectiveAnchorPattern} onChange={(event) => setAnchorPatternType(event.currentTarget.value)}>
+                          {patternRegistry.map((item) => <option key={item.pattern_type} value={item.pattern_type}>{item.label}</option>)}
+                        </select>
+                      </Field>
+                      <Field label="Transition"><PatternStatusSelect value={anchorPatternStatus} onChange={setAnchorPatternStatus} /></Field>
+                    </>
+                  )}
+                  <CompactConditionList
+                    title="Conditions"
+                    drafts={conditions}
+                    indicatorRegistry={indicatorRegistry}
+                    eventRegistry={eventRegistry}
+                    patternRegistry={patternRegistry}
+                    onUpdate={(id, patch) => updateCondition("context", id, patch)}
+                    onRemove={(id) => removeCondition("context", id)}
+                    onAdd={() => addCondition("context")}
+                  />
+                </>
+              ) : (
+                <>
+                  <div className="space-y-2">
+                    {sequenceSteps.map((step, index) => (
+                      <CompactSequenceStepEditor
+                        key={step.id}
+                        draft={step}
+                        index={index}
+                        canRemove={sequenceSteps.length > 2}
+                        eventRegistry={eventRegistry}
+                        patternRegistry={patternRegistry}
+                        onUpdate={(patch) => updateSequenceStep(step.id, patch)}
+                        onRemove={() => removeSequenceStep(step.id)}
+                      />
+                    ))}
+                    <Button type="button" size="sm" variant="outline" className="w-full" onClick={addSequenceStep}>+ Ajouter une étape</Button>
+                  </div>
+                  <CompactConditionList
+                    title="Conditions finales"
+                    drafts={finalConditions}
+                    indicatorRegistry={indicatorRegistry}
+                    eventRegistry={eventRegistry}
+                    patternRegistry={patternRegistry}
+                    onUpdate={(id, patch) => updateCondition("final", id, patch)}
+                    onRemove={(id) => removeCondition("final", id)}
+                    onAdd={() => addCondition("final")}
+                  />
+                </>
+              )}
+            </div>
+          </details>
+
+          <details open className="rounded-lg border bg-muted/10 p-3">
+            <summary className="cursor-pointer select-none text-sm font-medium">Horizons & first-hit</summary>
+            <div className="mt-3 space-y-3">
+              <Field label="Horizons (bougies)"><Input value={horizonsText} onChange={(event) => setHorizonsText(event.currentTarget.value)} placeholder="1, 3, 5, 10, 20" /></Field>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Seuil haut (%)"><Input inputMode="decimal" value={firstHitUp} onChange={(event) => setFirstHitUp(event.currentTarget.value)} placeholder="2" /></Field>
+                <Field label="Seuil bas (%)"><Input inputMode="decimal" value={firstHitDown} onChange={(event) => setFirstHitDown(event.currentTarget.value)} placeholder="2" /></Field>
+              </div>
+              <Field label="Maximum occurrences"><Input inputMode="numeric" value={maxOccurrences} onChange={(event) => setMaxOccurrences(event.currentTarget.value)} /></Field>
+            </div>
+          </details>
+
+          <details className="rounded-lg border bg-muted/10 p-3">
+            <summary className="cursor-pointer select-none text-sm font-medium">Filtres de provenance & période</summary>
+            <div className="mt-3 space-y-3">
+              <Field label="Provenance anchor">
+                <select className={SELECT_CLASS} value={anchorProvenanceFilter} onChange={(event) => setAnchorProvenanceFilter(event.currentTarget.value as AnchorProvenanceFilter)}>
+                  <option value="all">Toutes</option>
+                  <option value="native_only">Native uniquement</option>
+                  <option value="synthetic_only">Proxy uniquement</option>
+                </select>
+              </Field>
+              <Field label="Depuis UTC"><Input type="datetime-local" value={fromTime} onChange={(event) => setFromTime(event.currentTarget.value)} /></Field>
+              <Field label="Jusqu'à UTC"><Input type="datetime-local" value={toTime} onChange={(event) => setToTime(event.currentTarget.value)} /></Field>
+              <label className="flex min-h-9 items-center gap-2 rounded-md border bg-background px-3 text-sm">
+                <input type="checkbox" checked={persistRun} onChange={(event) => setPersistRun(event.currentTarget.checked)} />
+                Persister le résumé du run
+              </label>
+            </div>
+          </details>
+
+          {error ? <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">{error}</div> : null}
+        </div>
+
+        <div className="shrink-0 border-t bg-background p-3">
+          <Button type="button" className="w-full" onClick={() => void handleRun()} disabled={loading || !timeframe}>
+            {loading ? "Analyse…" : "Lancer l'analyse"}
+          </Button>
+          <p className="mt-2 text-center text-[11px] text-muted-foreground">BTCUSDC · {timeframe} · UTC · bougies closes</p>
+        </div>
+      </div>
+    );
   }
 
   return (
@@ -527,6 +743,15 @@ export function ForwardAnalysisPanel({
       </CardHeader>
 
       <CardContent className="space-y-5">
+        {initialDefinition ? (
+          <div className="rounded-lg border bg-muted/20 p-3 text-sm">
+            <span className="font-medium">Révision chargée :</span>{" "}
+            {initialDefinition.name} · rev. {initialDefinition.revision}
+            <span className="ml-2 text-xs text-muted-foreground">
+              {initialDefinition.anchor_provenance_filter}
+            </span>
+          </div>
+        ) : null}
         {mode === "context" ? (
           <section className="space-y-4 rounded-lg border bg-muted/10 p-4">
             <div>
@@ -674,21 +899,32 @@ export function ForwardAnalysisPanel({
                 onChange={(event) => setMaxOccurrences(event.currentTarget.value)}
               />
             </Field>
-            <Field label="Depuis (optionnel)">
+            <Field label="Depuis UTC (optionnel)">
               <Input
                 type="datetime-local"
                 value={fromTime}
                 onChange={(event) => setFromTime(event.currentTarget.value)}
               />
             </Field>
-            <Field label="Jusqu'à (optionnel)">
+            <Field label="Jusqu'à UTC (optionnel)">
               <Input
                 type="datetime-local"
                 value={toTime}
                 onChange={(event) => setToTime(event.currentTarget.value)}
               />
             </Field>
-            <div className="flex items-end md:col-span-2">
+            <Field label="Provenance anchor">
+              <select
+                className={SELECT_CLASS}
+                value={anchorProvenanceFilter}
+                onChange={(event) => setAnchorProvenanceFilter(event.currentTarget.value as AnchorProvenanceFilter)}
+              >
+                <option value="all">Toutes</option>
+                <option value="native_only">Native uniquement</option>
+                <option value="synthetic_only">Proxy uniquement</option>
+              </select>
+            </Field>
+            <div className="flex items-end">
               <label className="flex min-h-9 items-center gap-2 rounded-md border bg-background px-3 text-sm">
                 <input
                   type="checkbox"
@@ -733,6 +969,201 @@ export function ForwardAnalysisPanel({
         )}
       </CardContent>
     </Card>
+  );
+}
+
+
+export function ForwardAnalysisResultsPanel({
+  result,
+  view = "summary",
+}: {
+  result: ForwardAnalysisResponse | null;
+  view?: "summary" | "occurrences";
+}) {
+  const defaultHorizon = result?.horizons.includes(20)
+    ? 20
+    : result?.horizons.at(-1) ?? 1;
+  const [selectedHorizon, setSelectedHorizon] = useState<number | null>(null);
+  const effectiveHorizon = selectedHorizon != null && result?.horizons.includes(selectedHorizon)
+    ? selectedHorizon
+    : defaultHorizon;
+
+  const selectedStatistics = useMemo(
+    () => result?.statistics.find((item) => item.horizon === effectiveHorizon) ?? null,
+    [effectiveHorizon, result],
+  );
+  const selectedOccurrences = useMemo(
+    () =>
+      result?.occurrences.map((occurrence) => ({
+        occurrence,
+        outcome: occurrence.horizons.find((item) => item.horizon === effectiveHorizon) ?? null,
+      })) ?? [],
+    [effectiveHorizon, result],
+  );
+  const syntheticAnchorCount = useMemo(
+    () => result?.occurrences.filter((item) => item.candle_provenance === "synthetic_proxy").length ?? 0,
+    [result],
+  );
+  const selectedFutureSyntheticCount = useMemo(
+    () => selectedOccurrences.filter((item) => item.outcome?.future_contains_synthetic).length,
+    [selectedOccurrences],
+  );
+
+  if (!result) {
+    return (
+      <div className="flex h-full min-h-40 items-center justify-center p-6 text-center text-sm text-muted-foreground">
+        Lance une analyse depuis la sidebar droite. Les résultats apparaîtront ici sans masquer le graphique.
+      </div>
+    );
+  }
+
+  return (
+    <ForwardResults
+      result={result}
+      selectedHorizon={effectiveHorizon}
+      onSelectHorizon={setSelectedHorizon}
+      selectedStatistics={selectedStatistics}
+      selectedOccurrences={selectedOccurrences}
+      syntheticAnchorCount={syntheticAnchorCount}
+      selectedFutureSyntheticCount={selectedFutureSyntheticCount}
+      showSummary={view === "summary"}
+      showOccurrences={view === "occurrences"}
+    />
+  );
+}
+
+function CompactConditionList({
+  title,
+  drafts,
+  indicatorRegistry,
+  eventRegistry,
+  patternRegistry,
+  onUpdate,
+  onRemove,
+  onAdd,
+}: {
+  title: string;
+  drafts: ConditionDraft[];
+  indicatorRegistry: RegistryIndicator[];
+  eventRegistry: RegistryEvent[];
+  patternRegistry: RegistryPattern[];
+  onUpdate: (id: number, patch: Partial<ConditionDraft>) => void;
+  onRemove: (id: number) => void;
+  onAdd: () => void;
+}) {
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{title}</p>
+        <Button type="button" size="sm" variant="outline" onClick={onAdd}>+</Button>
+      </div>
+      {drafts.length === 0 ? <p className="rounded-md border border-dashed p-2 text-xs text-muted-foreground">Aucune condition.</p> : null}
+      {drafts.map((draft, index) => (
+        <CompactConditionEditor
+          key={draft.id}
+          index={index}
+          draft={draft}
+          indicatorRegistry={indicatorRegistry}
+          eventRegistry={eventRegistry}
+          patternRegistry={patternRegistry}
+          onUpdate={(patch) => onUpdate(draft.id, patch)}
+          onRemove={() => onRemove(draft.id)}
+        />
+      ))}
+    </div>
+  );
+}
+
+function CompactConditionEditor({
+  draft,
+  index,
+  indicatorRegistry,
+  eventRegistry,
+  patternRegistry,
+  onUpdate,
+  onRemove,
+}: {
+  draft: ConditionDraft;
+  index: number;
+  indicatorRegistry: RegistryIndicator[];
+  eventRegistry: RegistryEvent[];
+  patternRegistry: RegistryPattern[];
+  onUpdate: (patch: Partial<ConditionDraft>) => void;
+  onRemove: () => void;
+}) {
+  const effectiveIndicator = draft.indicatorKey || preferredIndicator(indicatorRegistry, "rsi_14");
+  const effectiveEvent = draft.eventType || eventRegistry[0]?.event_type || "";
+  const effectivePattern = draft.patternType || patternRegistry[0]?.pattern_type || "";
+  return (
+    <div className="space-y-2 rounded-md border bg-background/60 p-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs font-medium">Condition {index + 1}</span>
+        <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={onRemove}>Supprimer</Button>
+      </div>
+      <Field label="Type">
+        <select className={SELECT_CLASS} value={draft.kind} onChange={(event) => onUpdate({ kind: event.currentTarget.value as ConditionKind })}>
+          <option value="indicator">Indicateur</option>
+          <option value="event">Événement récent</option>
+          <option value="pattern_transition">Pattern récent</option>
+        </select>
+      </Field>
+      {draft.kind === "indicator" ? (
+        <>
+          <Field label="Indicateur"><select className={SELECT_CLASS} value={effectiveIndicator} onChange={(event) => onUpdate({ indicatorKey: event.currentTarget.value })}>{indicatorRegistry.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}</select></Field>
+          <div className="grid grid-cols-[92px_minmax(0,1fr)] gap-2">
+            <Field label="Opérateur"><select className={SELECT_CLASS} value={draft.op} onChange={(event) => onUpdate({ op: event.currentTarget.value as IndicatorOperator })}>{OPERATORS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></Field>
+            {draft.op === "between" ? (
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Min"><Input value={draft.minValue} onChange={(event) => onUpdate({ minValue: event.currentTarget.value })} /></Field>
+                <Field label="Max"><Input value={draft.maxValue} onChange={(event) => onUpdate({ maxValue: event.currentTarget.value })} /></Field>
+              </div>
+            ) : <Field label="Valeur"><Input value={draft.value} onChange={(event) => onUpdate({ value: event.currentTarget.value })} /></Field>}
+          </div>
+        </>
+      ) : null}
+      {draft.kind === "event" ? (
+        <>
+          <Field label="Événement"><select className={SELECT_CLASS} value={effectiveEvent} onChange={(event) => onUpdate({ eventType: event.currentTarget.value })}>{eventRegistry.map((item) => <option key={item.event_type} value={item.event_type}>{item.label}</option>)}</select></Field>
+          <Field label="Lookback (bougies)"><Input inputMode="numeric" value={draft.withinPreviousBars} onChange={(event) => onUpdate({ withinPreviousBars: event.currentTarget.value })} /></Field>
+        </>
+      ) : null}
+      {draft.kind === "pattern_transition" ? (
+        <>
+          <Field label="Pattern"><select className={SELECT_CLASS} value={effectivePattern} onChange={(event) => onUpdate({ patternType: event.currentTarget.value })}>{patternRegistry.map((item) => <option key={item.pattern_type} value={item.pattern_type}>{item.label}</option>)}</select></Field>
+          <div className="grid grid-cols-2 gap-2"><Field label="Transition"><PatternStatusSelect value={draft.status} onChange={(status) => onUpdate({ status })} /></Field><Field label="Lookback"><Input inputMode="numeric" value={draft.withinPreviousBars} onChange={(event) => onUpdate({ withinPreviousBars: event.currentTarget.value })} /></Field></div>
+          <Field label="Qualité min."><Input inputMode="decimal" value={draft.minQualityScore} onChange={(event) => onUpdate({ minQualityScore: event.currentTarget.value })} /></Field>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+function CompactSequenceStepEditor({
+  draft,
+  index,
+  canRemove,
+  eventRegistry,
+  patternRegistry,
+  onUpdate,
+  onRemove,
+}: {
+  draft: SequenceStepDraft;
+  index: number;
+  canRemove: boolean;
+  eventRegistry: RegistryEvent[];
+  patternRegistry: RegistryPattern[];
+  onUpdate: (patch: Partial<SequenceStepDraft>) => void;
+  onRemove: () => void;
+}) {
+  const effectiveEvent = draft.eventType || eventRegistry[0]?.event_type || "";
+  const effectivePattern = draft.patternType || patternRegistry[0]?.pattern_type || "";
+  return (
+    <div className="space-y-2 rounded-md border bg-background/60 p-2.5">
+      <div className="flex items-center justify-between gap-2"><span className="text-xs font-medium">Étape {index + 1}</span>{canRemove ? <Button type="button" size="sm" variant="ghost" className="h-7 px-2 text-xs" onClick={onRemove}>Supprimer</Button> : null}</div>
+      <Field label="Type"><select className={SELECT_CLASS} value={draft.kind} onChange={(event) => onUpdate({ kind: event.currentTarget.value as SequenceStepDraft["kind"] })}><option value="event">Événement</option><option value="pattern_transition">Pattern</option></select></Field>
+      {draft.kind === "event" ? <Field label="Événement"><select className={SELECT_CLASS} value={effectiveEvent} onChange={(event) => onUpdate({ eventType: event.currentTarget.value })}>{eventRegistry.map((item) => <option key={item.event_type} value={item.event_type}>{item.label}</option>)}</select></Field> : <><Field label="Pattern"><select className={SELECT_CLASS} value={effectivePattern} onChange={(event) => onUpdate({ patternType: event.currentTarget.value })}>{patternRegistry.map((item) => <option key={item.pattern_type} value={item.pattern_type}>{item.label}</option>)}</select></Field><Field label="Transition"><PatternStatusSelect value={draft.status} onChange={(status) => onUpdate({ status })} /></Field></>}
+      {index > 0 ? <Field label="Dans ≤ N bougies"><Input inputMode="numeric" value={draft.withinBars} onChange={(event) => onUpdate({ withinBars: event.currentTarget.value })} /></Field> : null}
+    </div>
   );
 }
 
@@ -1053,6 +1484,8 @@ function ForwardResults({
   selectedOccurrences,
   syntheticAnchorCount,
   selectedFutureSyntheticCount,
+  showSummary = true,
+  showOccurrences = true,
 }: {
   result: ForwardAnalysisResponse;
   selectedHorizon: number;
@@ -1064,6 +1497,8 @@ function ForwardResults({
   }>;
   syntheticAnchorCount: number;
   selectedFutureSyntheticCount: number;
+  showSummary?: boolean;
+  showOccurrences?: boolean;
 }) {
   const sampleMessage =
     result.anchor_count < 30
@@ -1099,13 +1534,13 @@ function ForwardResults({
         </div>
       </div>
 
-      {sampleMessage ? (
+      {showSummary && sampleMessage ? (
         <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-sm">
           {sampleMessage} n = {result.anchor_count}.
         </div>
       ) : null}
 
-      {selectedStatistics ? (
+      {showSummary && selectedStatistics ? (
         <>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4 2xl:grid-cols-8">
             <ResultMetric label="n complet" value={`${selectedStatistics.complete_occurrences}/${selectedStatistics.total_occurrences}`} />
@@ -1153,6 +1588,8 @@ function ForwardResults({
         </>
       ) : null}
 
+      {showOccurrences ? (
+        <>
       <div className="overflow-x-auto rounded-md border">
         <table className="w-full min-w-[1050px] text-left text-sm">
           <thead className="bg-muted/40 text-xs text-muted-foreground">
@@ -1222,6 +1659,8 @@ function ForwardResults({
         <div className="rounded-md border border-dashed p-4 text-center text-sm text-muted-foreground">
           Aucune occurrence pour cette définition.
         </div>
+      ) : null}
+        </>
       ) : null}
     </section>
   );

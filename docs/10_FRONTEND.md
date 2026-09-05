@@ -180,3 +180,75 @@ P6B ne calcule pas :
 - first-hit.
 
 Tous ces éléments viennent du backend P6A/P4/P5. Le frontend ne fait que construire la requête et présenter la réponse.
+
+## P7B — Context Explorer
+
+P7B ajoute un panneau `ContextExplorerPanel` sous le Forward Analysis P6B.
+
+Fonctions principales :
+
+- bibliothèque des définitions sauvegardées filtrée par timeframe et état ;
+- navigation entre révisions immuables ;
+- chargement d'une révision exacte dans le builder P6B ;
+- retour explicite vers un nouveau brouillon ;
+- exécution d'une révision sauvegardée ;
+- duplication et archivage/réactivation ;
+- navigateur des runs persistés ;
+- création d'une définition depuis un run réellement exécuté ;
+- création d'une nouvelle révision depuis un run réellement exécuté ;
+- comparaison descriptive de 2 à 8 runs sur leurs horizons communs ;
+- affichage des warnings de comparabilité émis par le backend ;
+- navigation d'une occurrence vers le chart, avec rechargement d'une fenêtre centrée autour de l'anchor.
+
+Le builder P6B expose aussi le filtre de provenance P7A :
+
+- `all` ;
+- `native_only` ;
+- `synthetic_only`.
+
+Le rechargement d'une révision conserve le type de requête, la définition, les horizons, les seuils first-hit, la plage temporelle et le filtre de provenance. Les champs `datetime-local` sont interprétés en UTC, conformément au modèle canonique du projet.
+
+La comparaison reste strictement descriptive : elle ne produit ni score, ni ranking, ni recommandation.
+
+## P7B.1 — Workbench chart-first
+
+Après validation fonctionnelle de P7B, l'interface est réorganisée autour d'un principe : **le graphique est la surface principale et reste visible pendant l'exploration**.
+
+### Desktop
+
+Le workspace utilise quatre zones indépendantes :
+
+```text
+┌──────────────┬──────────────────────────────┬──────────────────┐
+│ Exploration  │                              │ Contrôle analyse │
+│ gauche       │      Chart permanent         │ droite           │
+│              │                              │                  │
+│              ├──────────────────────────────┤                  │
+│              │ Résultats / Occurrences /    │                  │
+│              │ Bibliothèque-comparaison     │                  │
+└──────────────┴──────────────────────────────┴──────────────────┘
+```
+
+- sidebar gauche : marché, indicateurs, markers, figures et accès Context Explorer ;
+- centre haut : chart TradingView et barre OHLC/contrôles rapides ;
+- sidebar droite : builder Forward Analysis contexte/séquence et paramètres forward ;
+- centre bas : résultats, occurrences, bibliothèque/révisions/runs/comparaison.
+
+Chaque sidebar et le panneau inférieur ont leur propre scroll. Les formulaires longs n'allongent donc plus la page au point de faire disparaître le chart.
+
+### Forward Analysis
+
+`ForwardAnalysisPanel` accepte un mode `sidebar`. L'état du builder reste unique. Après exécution, la réponse est remontée au workspace et rendue par `ForwardAnalysisResultsPanel` dans le panneau inférieur. Résumé et occurrences sont deux vues différentes du **même résultat**, sans recalcul côté frontend.
+
+### TradingView
+
+`TradingViewChart` accepte un mode `compact` destiné au workbench. Il réduit seulement la hauteur de présentation des panes ; la donnée, les séries, markers, patterns et règles de focus restent identiques.
+
+### Context Explorer
+
+Le Context Explorer est placé dans le panneau inférieur afin que la bibliothèque, les révisions, les runs et les comparaisons puissent être parcourus tout en gardant le graphique visible. `Voir` sur une occurrence continue de recharger une fenêtre historique autour de l'anchor et de centrer le chart.
+
+### Responsive
+
+Sous le breakpoint desktop, les mêmes zones se réempilent : chart d'abord, puis exploration, contrôle d'analyse et panneau inférieur. Aucun comportement analytique n'est supprimé.
+

@@ -75,3 +75,32 @@ Benchmark full history `1m`, batch SQL forward si nécessaire, E2E, backup/resto
 ## Hors scope
 
 Stratégies, backtests, scanner, trades, positions, PnL et ML.
+
+### P7B — Context Explorer Frontend
+
+- [x] bibliothèque de définitions et états active/archived/all
+- [x] historique des révisions
+- [x] charger une révision dans le builder Forward Analysis
+- [x] créer une définition depuis un run persisté
+- [x] créer une nouvelle révision depuis un run persisté
+- [x] exécuter une révision exacte
+- [x] duplication / archivage / réactivation
+- [x] navigateur de runs
+- [x] comparaison descriptive 2–8 runs
+- [x] warnings de comparabilité
+- [x] filtre de provenance anchor dans P6B
+- [x] navigation occurrence -> chart
+- [ ] validation locale `make frontend-check`
+- [ ] smoke tests UI puis tag `p7b-context-explorer-frontend`
+
+### P7B.1 — Chart-first UX corrective pass
+
+- [ ] Workbench 3 colonnes sur desktop
+- [ ] Chart permanent au centre
+- [ ] Contrôles P4/P5 dans sidebar gauche
+- [ ] Builder P6/P7 dans sidebar droite
+- [ ] Résultats / occurrences / explorer dans panneau inférieur
+- [ ] `make frontend-check` local
+- [ ] smoke tests P6B/P7B sans régression
+
+Périmètre frontend uniquement. Une fois validé, P7B peut être commit/tagué comme jalon final du Context Explorer frontend.

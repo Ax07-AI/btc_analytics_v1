@@ -2,6 +2,7 @@ export type IndicatorOperator = "gt" | "gte" | "lt" | "lte" | "eq" | "between";
 export type PatternStatus = "forming" | "confirmed" | "failed" | "invalidated";
 export type AnchorKind = "event" | "pattern_transition";
 export type ConditionKind = "indicator" | "event" | "pattern_transition";
+export type AnchorProvenanceFilter = "all" | "native_only" | "synthetic_only";
 
 export type TimeRange = {
   from?: string;
@@ -58,6 +59,7 @@ export type ForwardAnalysisRequest = {
   first_hit_up_pct?: number;
   first_hit_down_pct?: number;
   persist_run: boolean;
+  anchor_provenance_filter?: AnchorProvenanceFilter;
 };
 
 export type FirstHit = "up" | "down" | "none" | "ambiguous_same_candle";

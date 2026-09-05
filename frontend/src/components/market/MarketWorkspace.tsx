@@ -3,15 +3,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { ContextExplorerPanel } from "@/components/analysis/ContextExplorerPanel";
 import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
-import { Separator } from "@/components/ui/separator";
-import { ForwardAnalysisPanel } from "@/components/analysis/ForwardAnalysisPanel";
+  ForwardAnalysisPanel,
+  ForwardAnalysisResultsPanel,
+} from "@/components/analysis/ForwardAnalysisPanel";
 import { TradingViewChart } from "@/components/market/TradingViewChart";
 import {
   fetchAnalysisStatus,
@@ -26,7 +22,6 @@ import {
   EVENT_REQUIREMENTS,
   FALLBACK_LABELS,
   INDICATOR_UI,
-  METRIC_GROUPS,
   eventIsAvailable,
   type IndicatorControlGroup,
 } from "@/lib/analysis/indicator-ui";
@@ -38,6 +33,8 @@ import type {
   TechnicalEvent,
 } from "@/lib/analysis/types";
 import { appConfig } from "@/lib/config";
+import type { AnalysisDefinitionRevision } from "@/lib/context-explorer/types";
+import type { ForwardAnalysisResponse } from "@/lib/forward-analysis/types";
 import { fetchCandles, fetchMarketCoverage } from "@/lib/market/api";
 import { clampIso, timeframeToMs } from "@/lib/market/timeframes";
 import type { MarketCandle, MarketCoverage } from "@/lib/market/types";
@@ -78,6 +75,9 @@ type MarketWindow = {
   pivots: PatternPivot[];
   patternTransitions: PatternTransition[];
 };
+
+type LeftTool = "market" | "indicators" | "markers" | "patterns" | "explorer";
+type BottomTab = "results" | "occurrences" | "explorer";
 
 function mergeByTime<T extends { open_time: string }>(current: T[], incoming: T[]): T[] {
   const byOpenTime = new Map<string, T>();
@@ -205,6 +205,12 @@ export function MarketWorkspace() {
   const [loading, setLoading] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [loadedDefinition, setLoadedDefinition] = useState<AnalysisDefinitionRevision | null>(null);
+  const [loadedDefinitionToken, setLoadedDefinitionToken] = useState(0);
+  const [focusAnchorTime, setFocusAnchorTime] = useState<string | null>(null);
+  const [leftTool, setLeftTool] = useState<LeftTool>("indicators");
+  const [bottomTab, setBottomTab] = useState<BottomTab>("results");
+  const [forwardResult, setForwardResult] = useState<ForwardAnalysisResponse | null>(null);
   const requestIdRef = useRef(0);
 
   const coverage = useMemo(
@@ -217,14 +223,7 @@ export function MarketWorkspace() {
     [indicatorRegistry],
   );
 
-  const indicatorByTime = useMemo(
-    () => new Map(indicators.map((item) => [item.open_time, item])),
-    [indicators],
-  );
   const displayCandle = hoveredCandle ?? candles.at(-1) ?? null;
-  const displayIndicators = displayCandle
-    ? (indicatorByTime.get(displayCandle.open_time) ?? null)
-    : null;
 
   const availableMarkerDefinitions = useMemo(
     () => eventRegistry.filter((event) => eventIsAvailable(event.event_type, enabledSeries)),
@@ -247,14 +246,6 @@ export function MarketWorkspace() {
         ? events.filter((event) => visibleMarkerTypes.has(event.event_type))
         : [],
     [events, showEvents, visibleMarkerTypes],
-  );
-
-  const displayEvents = useMemo(
-    () =>
-      displayCandle
-        ? visibleEvents.filter((event) => event.open_time === displayCandle.open_time)
-        : [],
-    [displayCandle, visibleEvents],
   );
 
   const markerFamilies = useMemo(() => {
@@ -368,6 +359,66 @@ export function MarketWorkspace() {
     [],
   );
 
+  const handleLoadAnalysisRevision = useCallback((revision: AnalysisDefinitionRevision) => {
+    setLoadedDefinition(revision);
+    setLoadedDefinitionToken((value) => value + 1);
+    setForwardResult(null);
+    setBottomTab("results");
+  }, []);
+
+  const handleNewAnalysisDraft = useCallback(() => {
+    setLoadedDefinition(null);
+    setLoadedDefinitionToken((value) => value + 1);
+    setForwardResult(null);
+    setBottomTab("results");
+  }, []);
+
+  const handleFocusAnalysisOccurrence = useCallback(
+    async (anchorTime: string) => {
+      if (!timeframe || !coverage?.first_open_time || !coverage.last_closed_open_time) return;
+      const anchorMs = Date.parse(anchorTime);
+      if (!Number.isFinite(anchorMs)) return;
+      const interval = timeframeToMs(timeframe);
+      const firstMs = Date.parse(coverage.first_open_time);
+      const lastMs = Date.parse(coverage.last_closed_open_time);
+      const fromMs = Math.max(firstMs, anchorMs - interval * 90);
+      const toMs = Math.min(lastMs, anchorMs + interval * 90);
+      const requestId = ++requestIdRef.current;
+      setLoading(true);
+      setError(null);
+      try {
+        const window = await fetchWindow(
+          timeframe,
+          new Date(fromMs).toISOString(),
+          new Date(toMs).toISOString(),
+          181,
+        );
+        if (requestId !== requestIdRef.current) return;
+        setCandles(window.candles);
+        setIndicators(window.indicators);
+        setEvents(window.events);
+        setPatterns(window.patterns);
+        setPivots(window.pivots);
+        setPatternTransitions(window.patternTransitions);
+        setHoveredCandle(null);
+        setSelectedPatternKey(null);
+        setFocusAnchorTime(anchorTime);
+        requestAnimationFrame(() => {
+          document.getElementById("market-chart-section")?.scrollIntoView({
+            behavior: "smooth",
+            block: "start",
+          });
+        });
+      } catch (reason: unknown) {
+        if (requestId !== requestIdRef.current) return;
+        setError(reason instanceof Error ? reason.message : "Navigation vers l'occurrence impossible.");
+      } finally {
+        if (requestId === requestIdRef.current) setLoading(false);
+      }
+    },
+    [coverage, fetchWindow, timeframe],
+  );
+
   const fetchInitialWindow = useCallback(
     async (
       selectedTimeframe: string,
@@ -451,6 +502,8 @@ export function MarketWorkspace() {
         coverages.find((item) => item.timeframe === selectedTimeframe) ?? null;
       const requestId = ++requestIdRef.current;
       setTimeframe(selectedTimeframe);
+      setLoadedDefinition(null);
+      setFocusAnchorTime(null);
       setLoading(true);
       setError(null);
       setHoveredCandle(null);
@@ -528,6 +581,7 @@ export function MarketWorkspace() {
     setLoading(true);
     setError(null);
     setHoveredCandle(null);
+    setFocusAnchorTime(null);
 
     try {
       const [nextCoverages, nextIndicatorRegistry, nextEventRegistry, nextPatternRegistry] = await Promise.all([fetchMarketCoverage(), fetchIndicatorRegistry(), fetchEventRegistry(), fetchPatternRegistry()]);
@@ -631,40 +685,21 @@ export function MarketWorkspace() {
 
   return (
     <main className="min-h-screen bg-background text-foreground">
-      <div className="mx-auto flex w-full max-w-[1800px] flex-col gap-6 p-4 md:p-6">
-        <header className="flex flex-col gap-2 md:flex-row md:items-end md:justify-between">
-          <div>
-            <p className="text-sm text-muted-foreground">Market analytics</p>
-            <h1 className="text-2xl font-semibold tracking-tight">{appConfig.symbol}</h1>
-            <p className="text-sm text-muted-foreground">
-              Binance Spot · bougies closes · UTC · indicateurs P4.v1 · patterns {patternStatus?.registry_version ?? "—"}
-            </p>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="rounded-md border px-2 py-1 text-xs text-muted-foreground">
-              API {appConfig.apiBaseUrl}
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void handleRefresh()}
-              disabled={loading}
-            >
-              Recharger
-            </Button>
-          </div>
-        </header>
-
-        <Card>
-          <CardHeader className="gap-4">
-            <div className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
-              <div>
-                <CardTitle>Prix BTCUSDC</CardTitle>
-                <CardDescription>
-                  TradingView Lightweight Charts™ · registries FastAPI · contrôles P4.3
-                </CardDescription>
+      <div className="flex min-h-screen flex-col">
+        <header className="shrink-0 border-b bg-background/95 px-4 py-3 backdrop-blur md:px-5">
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex min-w-0 items-center gap-4">
+              <div className="min-w-0">
+                <div className="flex items-baseline gap-2">
+                  <h1 className="text-xl font-semibold tracking-tight">BTC Analytics</h1>
+                  <span className="hidden text-xs text-muted-foreground sm:inline">Observer · contextualiser · mesurer</span>
+                </div>
+                <p className="truncate text-xs text-muted-foreground">
+                  Binance Spot · {appConfig.symbol} · UTC · bougies closes
+                </p>
               </div>
-              <div className="flex flex-wrap gap-2">
+              <div className="hidden h-8 w-px bg-border lg:block" />
+              <div className="flex flex-wrap gap-1.5">
                 {coverages.map((item) => (
                   <Button
                     key={item.timeframe}
@@ -673,443 +708,322 @@ export function MarketWorkspace() {
                     onClick={() => void handleTimeframeChange(item.timeframe)}
                   >
                     {item.timeframe}
-                    {item.closed_candle_count === 0 ? " · vide" : ""}
                   </Button>
                 ))}
               </div>
             </div>
-            <Separator />
-            <div className="grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-6">
-              <Stat label="Bougies" value={formatCompact(coverage?.candle_count)} />
-              <Stat label="Natives" value={formatCompact(coverage?.native_candle_count)} />
-              <Stat label="Proxy" value={formatCompact(coverage?.synthetic_candle_count)} />
-              <Stat label="Gaps" value={String(coverage?.gap_count ?? 0)} />
-              <Stat
-                label="Snapshots"
-                value={formatCompact(analysisStatus?.indicator_snapshots)}
-              />
-              <Stat label="Patterns" value={formatCompact(patternStatus?.patterns)} />
+            <div className="flex items-center gap-2">
+              <span className="hidden rounded-md border px-2 py-1 text-[11px] text-muted-foreground xl:inline">
+                API {appConfig.apiBaseUrl}
+              </span>
+              <Button variant="outline" size="sm" onClick={() => void handleRefresh()} disabled={loading}>
+                {loading ? "Sync…" : "Recharger"}
+              </Button>
             </div>
-          </CardHeader>
+          </div>
+        </header>
 
-          <CardContent className="space-y-4">
-            {error ? (
-              <div className="rounded-lg border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive">
-                {error}
-              </div>
-            ) : null}
+        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 p-3 xl:h-[calc(100vh-73px)] xl:grid-cols-[280px_minmax(0,1fr)_370px] xl:grid-rows-[minmax(0,1fr)_300px] xl:gap-0 xl:p-0">
+          <aside className="order-2 flex min-h-0 flex-col overflow-hidden rounded-xl border bg-muted/10 xl:order-none xl:col-start-1 xl:row-start-1 xl:row-span-2 xl:rounded-none xl:border-y-0 xl:border-l-0">
+            <div className="shrink-0 border-b p-3">
+              <p className="font-semibold">Exploration</p>
+              <p className="text-xs text-muted-foreground">Outils marché et overlays</p>
+            </div>
+            <nav className="shrink-0 space-y-1 border-b p-2">
+              <SidebarNavButton label="Marché" active={leftTool === "market"} onClick={() => setLeftTool("market")} />
+              <SidebarNavButton label="Indicateurs" active={leftTool === "indicators"} onClick={() => setLeftTool("indicators")} />
+              <SidebarNavButton label="Markers" active={leftTool === "markers"} onClick={() => setLeftTool("markers")} />
+              <SidebarNavButton label="Figures chartistes" active={leftTool === "patterns"} onClick={() => setLeftTool("patterns")} />
+              <SidebarNavButton
+                label="Analyses sauvegardées / Runs"
+                active={leftTool === "explorer"}
+                onClick={() => {
+                  setLeftTool("explorer");
+                  setBottomTab("explorer");
+                }}
+              />
+            </nav>
 
-            {!loading && candles.length > 0 && analysisStatus?.indicator_snapshots === 0 ? (
-              <div className="rounded-lg border bg-muted/20 p-3 text-sm text-muted-foreground">
-                Les bougies sont disponibles mais les indicateurs ne sont pas encore calculés pour {timeframe}. Lance <code>make analysis-build TIMEFRAME={timeframe}</code>, puis Recharger.
-              </div>
-            ) : null}
-
-            <div className="rounded-lg border bg-muted/10 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <p className="text-sm font-medium">Indicateurs affichés</p>
-                  <p className="text-xs text-muted-foreground">
-                    Chaque série peut être activée individuellement. Les panes se créent seulement si nécessaire.
-                  </p>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  <Button type="button" size="sm" variant="outline" onClick={resetDisplay}>
-                    Vue par défaut
+            <div className="min-h-0 flex-1 overflow-y-auto p-3">
+              {leftTool === "market" ? (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-2 gap-2">
+                    <Stat label="Bougies" value={formatCompact(coverage?.candle_count)} />
+                    <Stat label="Natives" value={formatCompact(coverage?.native_candle_count)} />
+                    <Stat label="Proxy" value={formatCompact(coverage?.synthetic_candle_count)} />
+                    <Stat label="Gaps" value={String(coverage?.gap_count ?? 0)} />
+                  </div>
+                  <div className="rounded-lg border bg-background/60 p-3 text-xs text-muted-foreground">
+                    <p>Snapshots : {formatCompact(analysisStatus?.indicator_snapshots)}</p>
+                    <p className="mt-1">Patterns : {formatCompact(patternStatus?.patterns)}</p>
+                    <p className="mt-1">Registry patterns : {patternStatus?.registry_version ?? "—"}</p>
+                  </div>
+                  <Button variant="outline" size="sm" className="w-full" disabled={!hasOlder || loadingOlder} onClick={() => void loadOlder()}>
+                    {loadingOlder ? "Chargement…" : hasOlder ? "Charger plus ancien" : "Début de l'historique"}
                   </Button>
-                  <Button type="button" size="sm" variant="outline" onClick={hideAllIndicators}>
-                    Tout masquer
-                  </Button>
-                  <Toggle label="Markers" active={showEvents} onClick={() => setShowEvents((value) => !value)} />
                 </div>
-              </div>
+              ) : null}
 
-              <div className="mt-3 grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
-                {CONTROL_GROUPS.map((group) => {
-                  const configs = seriesForGroup(group.id);
-                  const activeCount = configs.filter((config) => enabledSeries.has(config.key)).length;
-                  return (
-                    <details
-                      key={group.id}
-                      className="rounded-lg border bg-background/50 p-3"
-                    >
-                      <summary className="cursor-pointer select-none text-sm font-medium">
-                        {group.label} <span className="text-xs text-muted-foreground">({activeCount}/{configs.length})</span>
-                      </summary>
-                      <p className="mt-1 text-xs text-muted-foreground">{group.description}</p>
-                      <div className="mt-3 flex flex-wrap gap-2">
-                        {configs.map((config) => {
-                          const definition = indicatorDefinitionByKey.get(config.key);
-                          const label = definition?.label ?? FALLBACK_LABELS[config.key] ?? config.key;
-                          return (
-                            <Toggle
-                              key={config.key}
-                              label={label}
-                              active={enabledSeries.has(config.key)}
-                              title={definition?.description}
-                              onClick={() => toggleSeries(config.key)}
-                            />
-                          );
-                        })}
-                      </div>
-                      <div className="mt-3 flex gap-2">
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => setGroupSeries(group.id, true)}
-                        >
-                          Tous
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="ghost"
-                          onClick={() => setGroupSeries(group.id, false)}
-                        >
-                          Aucun
-                        </Button>
+              {leftTool === "indicators" ? (
+                <div className="space-y-3">
+                  <div className="flex gap-2">
+                    <Button type="button" size="sm" variant="outline" className="flex-1" onClick={resetDisplay}>Vue par défaut</Button>
+                    <Button type="button" size="sm" variant="outline" className="flex-1" onClick={hideAllIndicators}>Masquer</Button>
+                  </div>
+                  {CONTROL_GROUPS.map((group) => {
+                    const configs = seriesForGroup(group.id);
+                    const activeCount = configs.filter((config) => enabledSeries.has(config.key)).length;
+                    return (
+                      <details key={group.id} open={group.id === "trend"} className="rounded-lg border bg-background/60 p-3">
+                        <summary className="cursor-pointer select-none text-sm font-medium">
+                          {group.label} <span className="text-xs text-muted-foreground">({activeCount}/{configs.length})</span>
+                        </summary>
+                        <p className="mt-1 text-xs text-muted-foreground">{group.description}</p>
+                        <div className="mt-3 flex flex-wrap gap-1.5">
+                          {configs.map((config) => {
+                            const definition = indicatorDefinitionByKey.get(config.key);
+                            const label = definition?.label ?? FALLBACK_LABELS[config.key] ?? config.key;
+                            return <Toggle key={config.key} label={label} active={enabledSeries.has(config.key)} title={definition?.description} onClick={() => toggleSeries(config.key)} />;
+                          })}
+                        </div>
+                        <div className="mt-2 flex gap-1">
+                          <Button type="button" size="sm" variant="ghost" onClick={() => setGroupSeries(group.id, true)}>Tous</Button>
+                          <Button type="button" size="sm" variant="ghost" onClick={() => setGroupSeries(group.id, false)}>Aucun</Button>
+                        </div>
+                      </details>
+                    );
+                  })}
+                </div>
+              ) : null}
+
+              {leftTool === "markers" ? (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between rounded-lg border bg-background/60 p-3">
+                    <div>
+                      <p className="text-sm font-medium">Événements</p>
+                      <p className="text-xs text-muted-foreground">Markers techniques contextuels</p>
+                    </div>
+                    <Toggle label={showEvents ? "ON" : "OFF"} active={showEvents} onClick={() => setShowEvents((value) => !value)} />
+                  </div>
+                  {availableMarkerDefinitions.length > 0 ? (
+                    <div className="flex gap-2">
+                      <Button type="button" size="sm" variant="outline" className="flex-1" onClick={() => setAvailableMarkers(true)}>Tous</Button>
+                      <Button type="button" size="sm" variant="outline" className="flex-1" onClick={() => setAvailableMarkers(false)}>Aucun</Button>
+                    </div>
+                  ) : null}
+                  {markerFamilies.map(([family, definitions]) => (
+                    <details key={family} className="rounded-lg border bg-background/60 p-3">
+                      <summary className="cursor-pointer text-sm font-medium">{family}</summary>
+                      <div className="mt-3 flex flex-wrap gap-1.5">
+                        {definitions.map((definition) => (
+                          <Toggle key={definition.event_type} label={definition.marker_text} title={definition.label} active={enabledMarkerTypes.has(definition.event_type)} onClick={() => toggleMarker(definition.event_type)} />
+                        ))}
                       </div>
                     </details>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="space-y-4 rounded-lg border bg-muted/10 p-3">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <p className="text-sm font-medium">Figures chartistes</p>
-                  <p className="text-xs text-muted-foreground">
-                    P5.v2 · confirmé uniquement par défaut · qualité minimale · maximum {MAX_PATTERN_OVERLAYS} overlays hors focus.
-                  </p>
+                  ))}
+                  {markerFamilies.length === 0 ? <p className="text-xs text-muted-foreground">Active un indicateur associé pour rendre ses markers disponibles.</p> : null}
                 </div>
-                <div className="flex flex-wrap gap-2">
-                  <Toggle
-                    label="Overlays"
-                    active={showPatterns}
-                    onClick={() => setShowPatterns((value) => !value)}
-                  />
-                  <Toggle
-                    label="Markers patterns"
-                    active={showPatternMarkers}
-                    onClick={() => setShowPatternMarkers((value) => !value)}
-                  />
-                  <Toggle
-                    label="Pivots globaux"
-                    active={showPivots}
-                    onClick={() => setShowPivots((value) => !value)}
-                  />
-                  {selectedPattern ? (
-                    <Button type="button" size="sm" variant="outline" onClick={() => setSelectedPatternKey(null)}>
-                      Quitter le focus
-                    </Button>
-                  ) : null}
-                </div>
-              </div>
+              ) : null}
 
-              <div className="grid gap-3 lg:grid-cols-[minmax(0,1fr)_280px]">
+              {leftTool === "patterns" ? (
                 <div className="space-y-3">
-                  <div className="rounded-md border bg-background/40 p-3">
-                    <div className="flex items-center justify-between gap-3">
-                      <div>
-                        <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Qualité minimale</p>
-                        <p className="text-sm font-medium">{minPatternQuality} / 100</p>
-                      </div>
-                      <Button type="button" size="sm" variant="ghost" onClick={() => setMinPatternQuality(DEFAULT_PATTERN_QUALITY)}>
-                        Défaut {DEFAULT_PATTERN_QUALITY}
-                      </Button>
+                  <div className="rounded-lg border bg-background/60 p-3">
+                    <div className="flex flex-wrap gap-1.5">
+                      <Toggle label="Overlays" active={showPatterns} onClick={() => setShowPatterns((value) => !value)} />
+                      <Toggle label="Markers" active={showPatternMarkers} onClick={() => setShowPatternMarkers((value) => !value)} />
+                      <Toggle label="Pivots" active={showPivots} onClick={() => setShowPivots((value) => !value)} />
                     </div>
-                    <input
-                      className="mt-3 w-full accent-foreground"
-                      type="range"
-                      min="0"
-                      max="100"
-                      step="5"
-                      value={minPatternQuality}
-                      onChange={(event) => {
-                        setSelectedPatternKey(null);
-                        setMinPatternQuality(Number(event.currentTarget.value));
-                      }}
-                      aria-label="Qualité minimale des figures"
-                    />
+                    <div className="mt-3">
+                      <div className="flex items-center justify-between text-xs"><span>Qualité minimale</span><span className="font-medium">{minPatternQuality}/100</span></div>
+                      <input className="mt-2 w-full accent-foreground" type="range" min="0" max="100" step="5" value={minPatternQuality} onChange={(event) => { setSelectedPatternKey(null); setMinPatternQuality(Number(event.currentTarget.value)); }} />
+                    </div>
                   </div>
-
-                  <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-4">
-                    {patternFamilies.map(([family, definitions]) => (
-                      <div key={family} className="rounded-md border bg-background/40 p-3">
-                        <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                          {family}
-                        </p>
-                        <div className="flex flex-wrap gap-2">
-                          {definitions.map((definition) => (
-                            <Toggle
-                              key={definition.pattern_type}
-                              label={definition.label}
-                              title={definition.description}
-                              active={enabledPatternTypes.has(definition.pattern_type)}
-                              onClick={() => {
-                                setSelectedPatternKey(null);
-                                togglePatternType(definition.pattern_type);
-                              }}
-                            />
-                          ))}
-                        </div>
+                  {patternFamilies.map(([family, definitions]) => (
+                    <details key={family} className="rounded-lg border bg-background/60 p-3">
+                      <summary className="cursor-pointer text-sm font-medium">{family}</summary>
+                      <div className="mt-3 flex flex-wrap gap-1.5">
+                        {definitions.map((definition) => <Toggle key={definition.pattern_type} label={definition.label} title={definition.description} active={enabledPatternTypes.has(definition.pattern_type)} onClick={() => { setSelectedPatternKey(null); togglePatternType(definition.pattern_type); }} />)}
                       </div>
-                    ))}
+                    </details>
+                  ))}
+                  <div className="flex flex-wrap gap-1.5">
+                    {(Object.entries(PATTERN_STATUS_LABELS) as Array<[ChartPatternStatus, string]>).map(([statusName, label]) => <Toggle key={statusName} label={label} active={enabledPatternStatuses.has(statusName)} onClick={() => { setSelectedPatternKey(null); togglePatternStatus(statusName); }} />)}
                   </div>
-
-                  <div className="flex flex-wrap gap-2">
-                    {(Object.entries(PATTERN_STATUS_LABELS) as Array<[ChartPatternStatus, string]>).map(([statusName, label]) => (
-                      <Toggle
-                        key={statusName}
-                        label={label}
-                        active={enabledPatternStatuses.has(statusName)}
-                        onClick={() => {
-                          setSelectedPatternKey(null);
-                          togglePatternStatus(statusName);
-                        }}
-                      />
-                    ))}
-                  </div>
-
-                  <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
-                    <span>{filteredPatterns.length} éligibles / {patterns.length} chargées</span>
-                    <span>·</span>
-                    <span>{visiblePatterns.length} overlay{visiblePatterns.length > 1 ? "s" : ""}</span>
-                    <span>·</span>
-                    <span>{patternStatus?.confirmed ?? 0} confirmées en base</span>
-                  </div>
-                </div>
-
-                <div className="max-h-[430px] space-y-2 overflow-y-auto rounded-md border bg-background/40 p-2">
-                  <div className="sticky top-0 z-10 bg-background/95 px-1 py-1 backdrop-blur">
+                  <div className="space-y-2">
                     <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Figures filtrées</p>
-                    <p className="text-[11px] text-muted-foreground">Clique pour centrer et isoler une figure.</p>
-                  </div>
-                  {patternList.length > 0 ? patternList.map((pattern) => {
-                    const quality = patternQuality(pattern);
-                    const selected = selectedPatternKey === pattern.pattern_key;
-                    return (
-                      <button
-                        key={pattern.pattern_key}
-                        type="button"
-                        className={`w-full rounded-md border p-2 text-left transition ${selected ? "border-foreground bg-muted" : "bg-background/60 hover:bg-muted/60"}`}
-                        onClick={() => setSelectedPatternKey((current) => current === pattern.pattern_key ? null : pattern.pattern_key)}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="truncate text-xs font-medium">{pattern.label}</span>
-                          <span className="rounded border px-1.5 py-0.5 text-[10px] tabular-nums">Q {formatNumber(quality, 0)}</span>
-                        </div>
-                        <div className="mt-1 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
-                          <span>{PATTERN_STATUS_LABELS[pattern.status]}</span>
-                          <span>{formatDate(pattern.detected_at)}</span>
-                        </div>
+                    {patternList.slice(0, 12).map((pattern) => (
+                      <button key={pattern.pattern_key} type="button" className={`w-full rounded-md border p-2 text-left text-xs ${selectedPatternKey === pattern.pattern_key ? "bg-muted" : "bg-background/60 hover:bg-muted/40"}`} onClick={() => setSelectedPatternKey((current) => current === pattern.pattern_key ? null : pattern.pattern_key)}>
+                        <div className="flex items-center justify-between gap-2"><span className="truncate font-medium">{pattern.label}</span><span>Q {formatNumber(patternQuality(pattern), 0)}</span></div>
+                        <p className="mt-1 text-[11px] text-muted-foreground">{PATTERN_STATUS_LABELS[pattern.status]} · {formatDate(pattern.detected_at)}</p>
                       </button>
-                    );
-                  }) : (
-                    <p className="p-2 text-xs text-muted-foreground">Aucune figure ne correspond aux filtres.</p>
-                  )}
-                </div>
-              </div>
-
-              {selectedPattern ? (
-                <div className="space-y-3 rounded-md border bg-background/60 p-3">
-                  <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-5">
-                    <Stat label="Pattern" value={selectedPattern.label} />
-                    <Stat label="État" value={PATTERN_STATUS_LABELS[selectedPattern.status]} />
-                    <Stat label="Qualité" value={`${formatNumber(patternQuality(selectedPattern), 1)} / 100`} />
-                    <Stat label="Tendance préalable" value={patternPriorTrend(selectedPattern) ?? "—"} />
-                    <Stat label="Détecté" value={formatDate(selectedPattern.detected_at)} />
-                    <Stat label="Début" value={formatDate(selectedPattern.start_time)} />
-                    <Stat label="Fin" value={formatDate(selectedPattern.end_time)} />
-                    <Stat label="Confirmé" value={formatDate(selectedPattern.confirmed_at)} />
-                    <Stat label="Breakout" value={selectedPattern.breakout_level == null ? "—" : formatNumber(selectedPattern.breakout_level, 2)} />
-                    <Stat label="Provenance" value={selectedPattern.candle_provenance} />
+                    ))}
                   </div>
-                  {patternMetricEntries(selectedPattern).length > 0 ? (
-                    <div className="flex flex-wrap gap-2 border-t pt-3">
-                      {patternMetricEntries(selectedPattern).map(([label, value]) => (
-                        <span key={label} className="rounded-md border bg-muted/20 px-2 py-1 text-[11px] text-muted-foreground">
-                          {label}: <strong className="font-medium text-foreground">{typeof value === "number" ? formatNumber(value, 2) : value}</strong>
-                        </span>
-                      ))}
+                  {selectedPattern ? (
+                    <div className="rounded-lg border bg-background/60 p-3 text-xs">
+                      <div className="flex items-center justify-between gap-2"><span className="font-medium">{selectedPattern.label}</span><Button type="button" size="sm" variant="ghost" onClick={() => setSelectedPatternKey(null)}>Fermer</Button></div>
+                      <p className="mt-1 text-muted-foreground">Tendance préalable : {patternPriorTrend(selectedPattern)}</p>
+                      <div className="mt-2 space-y-1">
+                        {patternMetricEntries(selectedPattern).slice(0, 6).map(([label, value]) => <div key={label} className="flex justify-between gap-2"><span className="text-muted-foreground">{label}</span><span className="font-medium tabular-nums">{String(value)}</span></div>)}
+                      </div>
                     </div>
                   ) : null}
                 </div>
               ) : null}
+
+              {leftTool === "explorer" ? (
+                <div className="space-y-3">
+                  <div className="rounded-lg border bg-background/60 p-3 text-sm">
+                    <p className="font-medium">Context Explorer</p>
+                    <p className="mt-1 text-xs text-muted-foreground">La bibliothèque, les révisions et les comparaisons sont affichées dans le panneau inférieur pour ne jamais masquer le chart.</p>
+                  </div>
+                  <Button type="button" className="w-full" onClick={() => setBottomTab("explorer")}>Ouvrir l&apos;explorer</Button>
+                  <Button type="button" variant="outline" className="w-full" onClick={handleNewAnalysisDraft}>Nouveau brouillon</Button>
+                </div>
+              ) : null}
             </div>
+          </aside>
 
-            {showEvents ? (
-              <div className="space-y-3 rounded-lg border bg-muted/10 p-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <p className="text-sm font-medium">Markers contextuels</p>
-                    <p className="text-xs text-muted-foreground">
-                      Un type d&apos;événement est proposé uniquement lorsque les séries nécessaires à son interprétation sont affichées.
-                    </p>
-                  </div>
-                  {availableMarkerDefinitions.length > 0 ? (
-                    <div className="flex gap-2">
-                      <Button type="button" size="sm" variant="outline" onClick={() => setAvailableMarkers(true)}>
-                        Tous
-                      </Button>
-                      <Button type="button" size="sm" variant="outline" onClick={() => setAvailableMarkers(false)}>
-                        Aucun
-                      </Button>
-                    </div>
-                  ) : null}
-                </div>
-
-                {markerFamilies.length > 0 ? (
-                  <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
-                    {markerFamilies.map(([family, definitions]) => (
-                      <div key={family} className="rounded-md border bg-background/40 p-3">
-                        <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                          {family}
-                        </p>
-                        <div className="flex flex-wrap gap-2">
-                          {definitions.map((definition) => (
-                            <Toggle
-                              key={definition.event_type}
-                              label={definition.marker_text}
-                              title={definition.label}
-                              active={enabledMarkerTypes.has(definition.event_type)}
-                              onClick={() => toggleMarker(definition.event_type)}
-                            />
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    Active une série ayant des événements associés (EMA, RSI, MACD, ROC, ADX/DMI, Bollinger, Donchian, volume ou MFI).
-                  </p>
-                )}
-              </div>
-            ) : null}
-
-            {loading ? (
-              <div className="flex h-[620px] items-center justify-center rounded-lg border bg-muted/20 text-sm text-muted-foreground">
-                Chargement des données marché et analytiques…
-              </div>
-            ) : candles.length === 0 ? (
-              <div className="flex h-[420px] flex-col items-center justify-center gap-2 rounded-lg border bg-muted/20 p-6 text-center">
-                <p className="font-medium">Aucune bougie disponible pour {timeframe ?? "ce timeframe"}.</p>
-                <p className="max-w-xl text-sm text-muted-foreground">
-                  Lance le backfill correspondant côté backend puis clique sur Recharger.
-                </p>
-              </div>
-            ) : (
-              <>
-                <TradingViewChart
-                  key={timeframe ?? "market-chart"}
-                  timeframe={timeframe ?? ""}
-                  candles={candles}
-                  indicators={indicators}
-                  events={visibleEvents}
-                  patterns={visiblePatterns}
-                  pivots={selectedPattern ? selectedPatternPivots : pivots}
-                  patternTransitions={visiblePatternTransitions}
-                  selectedPattern={selectedPattern}
-                  enabledSeries={enabledSeries}
-                  showEvents={showEvents}
-                  showPatterns={showPatterns}
-                  showPatternMarkers={showPatternMarkers}
-                  showPivots={showPivots}
-                  onHoverCandle={setHoveredCandle}
-                />
-
-                <div className="grid gap-3 xl:grid-cols-3">
-                  {METRIC_GROUPS.map((group) => (
-                    <div key={group.label} className="rounded-lg border bg-muted/10 p-3">
-                      <p className="mb-3 text-xs font-medium text-muted-foreground">{group.label}</p>
-                      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-2 2xl:grid-cols-3">
-                        {group.metrics.map((metric) => (
-                          <IndicatorMetric
-                            key={metric.key}
-                            label={metric.label}
-                            value={displayIndicators?.values[metric.key]}
-                            digits={metric.digits}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                  <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+          <section className="order-1 min-h-[560px] overflow-hidden rounded-xl border bg-background xl:order-none xl:col-start-2 xl:row-start-1 xl:min-h-0 xl:rounded-none xl:border-t-0 xl:border-l-0">
+            <div className="flex h-full min-h-0 flex-col">
+              <div className="shrink-0 border-b px-3 py-2">
+                <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                    <span className="font-semibold">{appConfig.symbol} · {timeframe ?? "—"}</span>
                     <Metric label="O" value={formatPrice(displayCandle?.open)} />
                     <Metric label="H" value={formatPrice(displayCandle?.high)} />
                     <Metric label="L" value={formatPrice(displayCandle?.low)} />
                     <Metric label="C" value={formatPrice(displayCandle?.close)} />
                     <Metric label="Vol" value={formatCompact(displayCandle?.volume)} />
-                    <Metric label="UTC" value={formatDate(displayCandle?.open_time)} />
-                    <Metric
-                      label="Provenance"
-                      value={
-                        displayCandle?.provenance === "synthetic_proxy"
-                          ? `proxy ${displayCandle.source_symbol ?? ""}`.trim()
-                          : "native"
-                      }
-                    />
                   </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={!hasOlder || loadingOlder}
-                    onClick={() => void loadOlder()}
-                  >
-                    {loadingOlder
-                      ? "Chargement…"
-                      : hasOlder
-                        ? "Charger plus ancien"
-                        : "Début de l'historique"}
-                  </Button>
+                  <div className="flex flex-wrap gap-1.5">
+                    <Button type="button" size="sm" variant="outline" onClick={() => setLeftTool("indicators")}>Indicateurs</Button>
+                    <Button type="button" size="sm" variant={showPatterns ? "default" : "outline"} onClick={() => setShowPatterns((value) => !value)}>Patterns</Button>
+                    <Button type="button" size="sm" variant={showEvents ? "default" : "outline"} onClick={() => setShowEvents((value) => !value)}>Events</Button>
+                    <Button type="button" size="sm" variant="outline" onClick={() => setBottomTab("explorer")}>Explorer</Button>
+                  </div>
                 </div>
+              </div>
 
-                {displayEvents.length > 0 ? (
-                  <div className="flex flex-wrap gap-2 text-xs">
-                    <span className="text-muted-foreground">Événements à cette bougie :</span>
-                    {displayEvents.map((event) => (
-                      <span key={event.event_type} className="rounded-md border px-2 py-1">
-                        {event.label}
-                      </span>
-                    ))}
-                  </div>
-                ) : null}
+              {error ? <div className="shrink-0 border-b border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive">{error}</div> : null}
+              {!loading && candles.length > 0 && analysisStatus?.indicator_snapshots === 0 ? <div className="shrink-0 border-b bg-muted/20 px-3 py-2 text-xs text-muted-foreground">Indicateurs absents pour {timeframe}. Lance <code>make analysis-build TIMEFRAME={timeframe}</code>.</div> : null}
 
-                <div className="flex flex-wrap gap-2 text-xs text-muted-foreground">
-                  <span>{candles.length.toLocaleString("fr-FR")} bougies chargées</span>
-                  <span>·</span>
-                  <span>{indicators.length.toLocaleString("fr-FR")} snapshots chargés</span>
-                  <span>·</span>
-                  <span>{enabledSeries.size.toLocaleString("fr-FR")} séries actives</span>
-                  <span>·</span>
-                  <span>{visibleEvents.length.toLocaleString("fr-FR")} markers affichés / {events.length.toLocaleString("fr-FR")} events</span>
-                  <span>·</span>
+              <div className="min-h-0 flex-1 overflow-auto bg-muted/[0.02] p-2">
+                {loading ? (
+                  <div className="flex h-full min-h-[480px] items-center justify-center text-sm text-muted-foreground">Chargement des données marché et analytiques…</div>
+                ) : candles.length === 0 ? (
+                  <div className="flex h-full min-h-[420px] items-center justify-center p-6 text-center text-sm text-muted-foreground">Aucune bougie disponible pour {timeframe ?? "ce timeframe"}.</div>
+                ) : (
+                  <TradingViewChart
+                    key={timeframe ?? "market-chart"}
+                    timeframe={timeframe ?? ""}
+                    candles={candles}
+                    indicators={indicators}
+                    events={visibleEvents}
+                    patterns={visiblePatterns}
+                    pivots={selectedPattern ? selectedPatternPivots : pivots}
+                    patternTransitions={visiblePatternTransitions}
+                    selectedPattern={selectedPattern}
+                    enabledSeries={enabledSeries}
+                    showEvents={showEvents}
+                    showPatterns={showPatterns}
+                    showPatternMarkers={showPatternMarkers}
+                    showPivots={showPivots}
+                    focusTime={focusAnchorTime}
+                    onHoverCandle={setHoveredCandle}
+                    compact
+                  />
+                )}
+              </div>
+
+              <div className="shrink-0 border-t px-3 py-2 text-[11px] text-muted-foreground">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span>{candles.length.toLocaleString("fr-FR")} bougies</span>
+                  <span>{enabledSeries.size.toLocaleString("fr-FR")} séries</span>
+                  <span>{visibleEvents.length.toLocaleString("fr-FR")} markers</span>
+                  <span>{visiblePatterns.length.toLocaleString("fr-FR")} patterns</span>
                   <span>{loadedSynthetic.toLocaleString("fr-FR")} proxy</span>
-                  <span>·</span>
-                  <span>{indicatorRegistry.length.toLocaleString("fr-FR")} définitions registry</span>
+                  <span>{formatDate(displayCandle?.open_time)}</span>
+                  <span>{displayCandle?.provenance === "synthetic_proxy" ? `proxy ${displayCandle.source_symbol ?? ""}`.trim() : "native"}</span>
                 </div>
-              </>
-            )}
-          </CardContent>
-        </Card>
+              </div>
+            </div>
+          </section>
 
-        {timeframe ? (
-          <ForwardAnalysisPanel
-            key={timeframe}
-            timeframe={timeframe}
-            indicatorRegistry={indicatorRegistry}
-            eventRegistry={eventRegistry}
-            patternRegistry={patternRegistry}
-          />
-        ) : null}
+          <aside className="order-3 min-h-[620px] overflow-hidden rounded-xl border bg-background xl:order-none xl:col-start-3 xl:row-start-1 xl:row-span-2 xl:min-h-0 xl:rounded-none xl:border-y-0 xl:border-r-0 xl:border-l-0">
+            {timeframe ? (
+              <ForwardAnalysisPanel
+                key={`${timeframe}:${loadedDefinition?.definition_key ?? "draft"}:${loadedDefinition?.revision ?? 0}:${loadedDefinitionToken}`}
+                timeframe={timeframe}
+                indicatorRegistry={indicatorRegistry}
+                eventRegistry={eventRegistry}
+                patternRegistry={patternRegistry}
+                initialDefinition={loadedDefinition}
+                variant="sidebar"
+                onResultChange={(result) => {
+                  setForwardResult(result);
+                  setBottomTab("results");
+                }}
+              />
+            ) : null}
+          </aside>
+
+          <section className="order-4 min-h-[300px] overflow-hidden rounded-xl border bg-background xl:order-none xl:col-start-2 xl:row-start-2 xl:min-h-0 xl:rounded-none xl:border-b-0 xl:border-l-0">
+            <div className="flex h-full min-h-0 flex-col">
+              <div className="flex shrink-0 items-center justify-between border-b px-2 pt-1">
+                <div className="flex min-w-0 gap-1">
+                  <BottomTabButton label="Résultats" active={bottomTab === "results"} onClick={() => setBottomTab("results")} />
+                  <BottomTabButton label="Occurrences" active={bottomTab === "occurrences"} onClick={() => setBottomTab("occurrences")} />
+                  <BottomTabButton label="Bibliothèque / comparaison" active={bottomTab === "explorer"} onClick={() => setBottomTab("explorer")} />
+                </div>
+                <div className="hidden pr-2 text-[11px] text-muted-foreground sm:block">Le graphique reste visible pendant l&apos;exploration.</div>
+              </div>
+              <div className="min-h-0 flex-1 overflow-auto p-2">
+                {bottomTab === "results" ? <ForwardAnalysisResultsPanel result={forwardResult} view="summary" /> : null}
+                {bottomTab === "occurrences" ? <ForwardAnalysisResultsPanel result={forwardResult} view="occurrences" /> : null}
+                {bottomTab === "explorer" && timeframe ? (
+                  <ContextExplorerPanel
+                    key={`explorer:${timeframe}`}
+                    timeframe={timeframe}
+                    onLoadRevision={handleLoadAnalysisRevision}
+                    onNewDraft={handleNewAnalysisDraft}
+                    onFocusOccurrence={(anchorTime) => void handleFocusAnalysisOccurrence(anchorTime)}
+                  />
+                ) : null}
+              </div>
+            </div>
+          </section>
+        </div>
       </div>
     </main>
+  );
+}
+
+
+function SidebarNavButton({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      className={`w-full rounded-lg border px-3 py-2 text-left text-sm transition ${
+        active ? "border-foreground/20 bg-background font-medium shadow-sm" : "border-transparent text-muted-foreground hover:border-border hover:bg-background/60 hover:text-foreground"
+      }`}
+      onClick={onClick}
+    >
+      {label}
+    </button>
+  );
+}
+
+function BottomTabButton({ label, active, onClick }: { label: string; active: boolean; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      className={`border-b-2 px-3 py-2 text-sm transition ${
+        active ? "border-foreground font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"
+      }`}
+      onClick={onClick}
+    >
+      {label}
+    </button>
   );
 }
 
@@ -1142,23 +1056,6 @@ function Stat({ label, value }: { label: string; value: string }) {
     <div className="rounded-lg border bg-muted/20 p-3">
       <p className="text-xs text-muted-foreground">{label}</p>
       <p className="mt-1 font-medium tabular-nums">{value}</p>
-    </div>
-  );
-}
-
-function IndicatorMetric({
-  label,
-  value,
-  digits = 2,
-}: {
-  label: string;
-  value: number | null | undefined;
-  digits?: number;
-}) {
-  return (
-    <div className="rounded-md border bg-background/50 p-2">
-      <p className="text-[11px] text-muted-foreground">{label}</p>
-      <p className="mt-1 text-sm font-medium tabular-nums">{formatNumber(value, digits)}</p>
     </div>
   );
 }

@@ -45,7 +45,9 @@ type TradingViewChartProps = {
   showPatterns: boolean;
   showPatternMarkers: boolean;
   showPivots: boolean;
+  focusTime?: string | null;
   onHoverCandle?: (candle: MarketCandle | null) => void;
+  compact?: boolean;
 };
 
 type ChartBundle = {
@@ -230,7 +232,9 @@ export function TradingViewChart({
   showPatterns,
   showPatternMarkers,
   showPivots,
+  focusTime = null,
   onHoverCandle,
+  compact = false,
 }: TradingViewChartProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const bundleRef = useRef<ChartBundle | null>(null);
@@ -253,7 +257,9 @@ export function TradingViewChart({
     return PANE_ORDER.filter((pane) => required.has(pane));
   }, [enabledSeries]);
 
-  const chartHeight = Math.max(760, 560 + activePaneNames.length * 150);
+  const chartHeight = compact
+    ? Math.max(520, 420 + activePaneNames.length * 120)
+    : Math.max(760, 560 + activePaneNames.length * 150);
 
   useEffect(() => {
     dataRef.current = { candles, indicators, events, patterns, pivots, patternTransitions };
@@ -492,10 +498,33 @@ export function TradingViewChart({
     });
   }, [selectedPattern]);
 
+  useEffect(() => {
+    const bundle = bundleRef.current;
+    if (!bundle || !focusTime || candles.length === 0) return;
+    const target = Date.parse(focusTime);
+    if (!Number.isFinite(target)) return;
+    let nearestIndex = 0;
+    let nearestDistance = Number.POSITIVE_INFINITY;
+    candles.forEach((candle, index) => {
+      const distance = Math.abs(Date.parse(candle.open_time) - target);
+      if (distance < nearestDistance) {
+        nearestDistance = distance;
+        nearestIndex = index;
+      }
+    });
+    const fromCandle = candles[Math.max(0, nearestIndex - 35)];
+    const toCandle = candles[Math.min(candles.length - 1, nearestIndex + 35)];
+    if (!fromCandle || !toCandle) return;
+    bundle.chart.timeScale().setVisibleRange({
+      from: toTimestamp(fromCandle.open_time),
+      to: toTimestamp(toCandle.open_time),
+    });
+  }, [candles, focusTime]);
+
   return (
     <div
       ref={containerRef}
-      className="min-h-[520px] w-full"
+      className={compact ? "min-h-[420px] w-full" : "min-h-[520px] w-full"}
       style={{ height: `${chartHeight}px` }}
       aria-label={`Graphique TradingView Lightweight Charts BTCUSDC ${timeframe}`}
     />
