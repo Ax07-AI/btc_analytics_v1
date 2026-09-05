@@ -108,7 +108,7 @@ Périmètre frontend uniquement. Une fois validé, P7B peut être commit/tagué 
 
 ## P7C — ZigZag [~]
 
-### P7C-A — Backend [~]
+### P7C-A — Backend [x]
 
 - [x] ZigZag causal ATR14 × 2.0
 - [x] séparation `pivot_time` / `confirmed_at`
@@ -116,9 +116,18 @@ Périmètre frontend uniquement. Une fois validé, P7B peut être commit/tagué 
 - [x] API registry/status/swings
 - [x] CLI `zigzag-build`
 - [x] tests causalité / OHLC ambigu / provenance
-- [ ] `make backend-check` local
-- [ ] build réel `1d` + inspection Swagger
+- [x] `make backend-check` local
+- [x] build réel `1d` : 262 swings, 131 highs / 131 lows
+- [x] tag `p7c-a-zigzag-backend` (`1e1da7d`)
 
-### P7C-B — Frontend [ ]
+### P7C-B — Frontend [~]
 
-À traiter séparément après validation P7C-A.
+- [x] API adapter + types ZigZag
+- [x] ligne ZigZag sur TradingView
+- [x] labels HH/LH/HL/LL optionnels
+- [x] pivots optionnels
+- [x] sidebar causalité pivot / confirmation / amplitude
+- [x] intégration chart-first
+- [ ] `make frontend-check` local
+- [ ] smoke test visuel sur `1d`
+- [ ] tag `p7c-b-zigzag-frontend`

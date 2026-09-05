@@ -252,3 +252,31 @@ Le Context Explorer est placé dans le panneau inférieur afin que la bibliothè
 
 Sous le breakpoint desktop, les mêmes zones se réempilent : chart d'abord, puis exploration, contrôle d'analyse et panneau inférieur. Aucun comportement analytique n'est supprimé.
 
+
+## P7C-B — ZigZag frontend
+
+Le workbench chart-first charge le ZigZag causal P7C-A depuis FastAPI pour la même fenêtre temporelle que les bougies.
+
+### Contrat visuel
+
+- la ligne relie les swings confirmés à leur `pivot_time` ;
+- le navigateur ne recalcule aucun pivot ;
+- les labels structurels sont dérivés uniquement des swings retournés par l'API : `HH`, `LH`, `HL`, `LL` ;
+- le premier high/low visible dans une fenêtre peut rester étiqueté `H` / `L`, car le swing comparable précédent peut être hors fenêtre ;
+- la sidebar montre séparément `pivot_time` et `confirmed_at` afin de rendre la causalité explicite.
+
+Le ZigZag est un overlay structurel dédié et n'est pas injecté artificiellement dans le registry P4 des séries indicateurs.
+
+### UX chart-first
+
+Dans `Exploration → Indicateurs`, une carte `Structure · ZigZag` expose :
+
+- afficher / masquer la ligne ;
+- afficher les labels `HH/HL/LH/LL` ;
+- afficher les pivots ;
+- nombre de swings/highs/lows ;
+- seuil canonique ATR ;
+- dernière confirmation ;
+- détails des derniers swings chargés.
+
+Un bouton rapide `ZigZag` est également disponible au-dessus du chart.

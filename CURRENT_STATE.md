@@ -4,9 +4,9 @@
 
 ## État global
 
-- **Phase actuelle** : `P7C-A — ZigZag Backend`.
-- **Statut** : P7B.1 chart-first passe `frontend-check`; ZigZag backend P7C-A implémenté et prévalidé, `backend-check` local requis avant tag.
-- **Dernier jalon validé** : `p7a-context-explorer-backend` (`3b0d7f7`).
+- **Phase actuelle** : `P7C-B — ZigZag Frontend`.
+- **Statut** : P7C-A validé et tagué ; P7C-B implémenté en overlay frontend et en attente de `frontend-check` local.
+- **Dernier jalon validé** : `p7c-a-zigzag-backend` (`1e1da7d`).
 - **Instrument canonique** : Binance Spot `BTCUSDC`.
 - **Backend** : FastAPI + SQLAlchemy + Alembic.
 - **Frontend** : Next.js + TypeScript + pnpm + shadcn/ui + TradingView Lightweight Charts™.
@@ -198,4 +198,10 @@ Stockage : `zigzag_swings`, migration `0009_zigzag`.
 
 API : `/api/v1/zigzag/registry`, `/status`, `/swings`.
 
-Le lot ne modifie ni les figures P5, ni les events, ni le Context Explorer, ni le frontend.
+Le lot P7C-A ne modifie ni les figures P5, ni les events, ni le Context Explorer.
+
+Validation locale P7C-A : Ruff PASS, mypy PASS sur 86 sources, 49 tests PASS, build réel `1d` = 262 swings (131 highs / 131 lows). Tag : `p7c-a-zigzag-backend` (`1e1da7d`).
+
+## P7C-B — ZigZag Frontend
+
+Overlay frontend uniquement : ligne ZigZag TradingView, labels structurels HH/LH/HL/LL, pivots optionnels et inspecteur causal `pivot_time → confirmed_at` dans la sidebar gauche chart-first. Aucun calcul ZigZag n'est fait dans le navigateur et P5 reste inchangé.

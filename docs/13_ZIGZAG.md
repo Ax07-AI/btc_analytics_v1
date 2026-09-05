@@ -99,3 +99,19 @@ Le build est idempotent par registry/timeframe : la version `p7c.v1` est reconst
 - aucune condition Context Explorer ;
 - aucune modification des figures P5 ;
 - aucune notion de signal de trading.
+
+## P7C-B — Projection frontend
+
+Le frontend consomme directement les contrats P7C-A :
+
+```text
+GET /api/v1/zigzag/registry
+GET /api/v1/zigzag/status
+GET /api/v1/zigzag/swings
+```
+
+La ligne TradingView est dessinée aux `pivot_time` pour conserver la géométrie attendue d'un ZigZag. Cela ne signifie pas que le pivot était connu à cette date : la sidebar affiche son `confirmed_at` séparément.
+
+Les labels `HH/LH/HL/LL` sont purement descriptifs et calculés à partir de la suite de swings déjà confirmés retournée par l'API. Ils ne créent aucun `technical_event` et ne sont pas utilisables dans P6/P7 comme condition tant qu'un contrat backend causal dédié n'a pas été ajouté.
+
+P7C-B ne modifie pas les pivots P5 ni la détection des figures chartistes.

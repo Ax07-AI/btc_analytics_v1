@@ -63,6 +63,9 @@ import type {
   PatternStatus,
   PatternTransition,
 } from "@/lib/patterns/types";
+import { fetchZigZagRegistry, fetchZigZagStatus, fetchZigZagSwings } from "@/lib/zigzag/api";
+import { labelZigZagSwings } from "@/lib/zigzag/structure";
+import type { ZigZagDefinition, ZigZagStatus, ZigZagSwing } from "@/lib/zigzag/types";
 
 const INITIAL_BARS = 1200;
 const HISTORY_BATCH = 1200;
@@ -74,6 +77,7 @@ type MarketWindow = {
   patterns: ChartPattern[];
   pivots: PatternPivot[];
   patternTransitions: PatternTransition[];
+  zigzagSwings: ZigZagSwing[];
 };
 
 type LeftTool = "market" | "indicators" | "markers" | "patterns" | "explorer";
@@ -119,6 +123,17 @@ function mergePatternTransitions(
   }
   return [...byIdentity.values()].sort(
     (a, b) => Date.parse(a.occurred_at) - Date.parse(b.occurred_at),
+  );
+}
+
+
+function mergeZigZagSwings(current: ZigZagSwing[], incoming: ZigZagSwing[]): ZigZagSwing[] {
+  const byIdentity = new Map<string, ZigZagSwing>();
+  for (const swing of [...current, ...incoming]) {
+    byIdentity.set(`${swing.pivot_time}:${swing.kind}`, swing);
+  }
+  return [...byIdentity.values()].sort(
+    (a, b) => Date.parse(a.pivot_time) - Date.parse(b.pivot_time),
   );
 }
 
@@ -187,6 +202,12 @@ export function MarketWorkspace() {
   const [patterns, setPatterns] = useState<ChartPattern[]>([]);
   const [pivots, setPivots] = useState<PatternPivot[]>([]);
   const [patternTransitions, setPatternTransitions] = useState<PatternTransition[]>([]);
+  const [zigzagDefinition, setZigZagDefinition] = useState<ZigZagDefinition | null>(null);
+  const [zigzagStatus, setZigZagStatus] = useState<ZigZagStatus | null>(null);
+  const [zigzagSwings, setZigZagSwings] = useState<ZigZagSwing[]>([]);
+  const [showZigZag, setShowZigZag] = useState(false);
+  const [showZigZagLabels, setShowZigZagLabels] = useState(true);
+  const [showZigZagPivots, setShowZigZagPivots] = useState(true);
   const [showPatterns, setShowPatterns] = useState(true);
   const [showPatternMarkers, setShowPatternMarkers] = useState(true);
   const [showPivots, setShowPivots] = useState(false);
@@ -339,6 +360,16 @@ export function MarketWorkspace() {
     [candles],
   );
 
+  const labeledZigZagSwings = useMemo(
+    () => labelZigZagSwings(zigzagSwings),
+    [zigzagSwings],
+  );
+
+  const recentZigZagSwings = useMemo(
+    () => labeledZigZagSwings.slice(-8).reverse(),
+    [labeledZigZagSwings],
+  );
+
   const fetchWindow = useCallback(
     async (
       selectedTimeframe: string,
@@ -346,15 +377,16 @@ export function MarketWorkspace() {
       to: string,
       limit: number,
     ): Promise<MarketWindow> => {
-      const [nextCandles, nextIndicators, nextEvents, nextPatterns, nextPivots, nextTransitions] = await Promise.all([
+      const [nextCandles, nextIndicators, nextEvents, nextPatterns, nextPivots, nextTransitions, nextZigZagSwings] = await Promise.all([
         fetchCandles({ timeframe: selectedTimeframe, from, to, limit }),
         fetchIndicators({ timeframe: selectedTimeframe, from, to, limit }),
         fetchEvents({ timeframe: selectedTimeframe, from, to, limit: 5000 }),
         fetchPatterns({ timeframe: selectedTimeframe, from, to, limit: 500 }),
         fetchPatternPivots({ timeframe: selectedTimeframe, from, to, limit: 5000 }),
         fetchPatternTransitions({ timeframe: selectedTimeframe, from, to, limit: 5000 }),
+        fetchZigZagSwings({ timeframe: selectedTimeframe, from, to, limit: 5000 }),
       ]);
-      return { candles: nextCandles, indicators: nextIndicators, events: nextEvents, patterns: nextPatterns, pivots: nextPivots, patternTransitions: nextTransitions };
+      return { candles: nextCandles, indicators: nextIndicators, events: nextEvents, patterns: nextPatterns, pivots: nextPivots, patternTransitions: nextTransitions, zigzagSwings: nextZigZagSwings };
     },
     [],
   );
@@ -400,6 +432,7 @@ export function MarketWorkspace() {
         setPatterns(window.patterns);
         setPivots(window.pivots);
         setPatternTransitions(window.patternTransitions);
+        setZigZagSwings(window.zigzagSwings);
         setHoveredCandle(null);
         setSelectedPatternKey(null);
         setFocusAnchorTime(anchorTime);
@@ -425,7 +458,7 @@ export function MarketWorkspace() {
       selectedCoverage: MarketCoverage | null,
     ): Promise<MarketWindow> => {
       if (!selectedCoverage?.last_closed_open_time || selectedCoverage.closed_candle_count === 0) {
-        return { candles: [], indicators: [], events: [], patterns: [], pivots: [], patternTransitions: [] };
+        return { candles: [], indicators: [], events: [], patterns: [], pivots: [], patternTransitions: [], zigzagSwings: [] };
       }
       const interval = timeframeToMs(selectedTimeframe);
       const lastClosed = Date.parse(selectedCoverage.last_closed_open_time);
@@ -449,20 +482,21 @@ export function MarketWorkspace() {
 
     async function initialize() {
       try {
-        const [nextCoverages, nextIndicatorRegistry, nextEventRegistry, nextPatternRegistry] = await Promise.all([
-          fetchMarketCoverage(), fetchIndicatorRegistry(), fetchEventRegistry(), fetchPatternRegistry(),
+        const [nextCoverages, nextIndicatorRegistry, nextEventRegistry, nextPatternRegistry, nextZigZagDefinition] = await Promise.all([
+          fetchMarketCoverage(), fetchIndicatorRegistry(), fetchEventRegistry(), fetchPatternRegistry(), fetchZigZagRegistry(),
         ]);
         const nextCoverage = preferredCoverage(nextCoverages);
         const nextTimeframe = nextCoverage?.timeframe ?? null;
-        const [window, status, nextPatternStatus] = nextTimeframe
-          ? await Promise.all([fetchInitialWindow(nextTimeframe, nextCoverage), fetchAnalysisStatus(nextTimeframe), fetchPatternStatus(nextTimeframe)])
-          : [{ candles: [], indicators: [], events: [], patterns: [], pivots: [], patternTransitions: [] } satisfies MarketWindow, null, null];
+        const [window, status, nextPatternStatus, nextZigZagStatus] = nextTimeframe
+          ? await Promise.all([fetchInitialWindow(nextTimeframe, nextCoverage), fetchAnalysisStatus(nextTimeframe), fetchPatternStatus(nextTimeframe), fetchZigZagStatus(nextTimeframe)])
+          : [{ candles: [], indicators: [], events: [], patterns: [], pivots: [], patternTransitions: [], zigzagSwings: [] } satisfies MarketWindow, null, null, null];
 
         if (cancelled || requestId !== requestIdRef.current) return;
         setCoverages(nextCoverages);
         setIndicatorRegistry(nextIndicatorRegistry);
         setEventRegistry(nextEventRegistry);
         setPatternRegistry(nextPatternRegistry);
+        setZigZagDefinition(nextZigZagDefinition);
         setEnabledPatternTypes((current) => current.size > 0 ? current : new Set(nextPatternRegistry.map((item) => item.pattern_type)));
         setTimeframe(nextTimeframe);
         setCandles(window.candles);
@@ -471,8 +505,10 @@ export function MarketWorkspace() {
         setPatterns(window.patterns);
         setPivots(window.pivots);
         setPatternTransitions(window.patternTransitions);
+        setZigZagSwings(window.zigzagSwings);
         setAnalysisStatus(status);
         setPatternStatus(nextPatternStatus);
+        setZigZagStatus(nextZigZagStatus);
         setSelectedPatternKey(null);
         setHoveredCandle(null);
         setError(null);
@@ -484,6 +520,8 @@ export function MarketWorkspace() {
         setPatterns([]);
         setPivots([]);
         setPatternTransitions([]);
+        setZigZagSwings([]);
+        setZigZagStatus(null);
         setError(reason instanceof Error ? reason.message : "Impossible de joindre FastAPI.");
       } finally {
         if (!cancelled && requestId === requestIdRef.current) setLoading(false);
@@ -509,7 +547,7 @@ export function MarketWorkspace() {
       setHoveredCandle(null);
 
       try {
-        const [window, status, nextPatternStatus] = await Promise.all([fetchInitialWindow(selectedTimeframe, selectedCoverage), fetchAnalysisStatus(selectedTimeframe), fetchPatternStatus(selectedTimeframe)]);
+        const [window, status, nextPatternStatus, nextZigZagStatus] = await Promise.all([fetchInitialWindow(selectedTimeframe, selectedCoverage), fetchAnalysisStatus(selectedTimeframe), fetchPatternStatus(selectedTimeframe), fetchZigZagStatus(selectedTimeframe)]);
         if (requestId !== requestIdRef.current) return;
         setCandles(window.candles);
         setIndicators(window.indicators);
@@ -517,8 +555,10 @@ export function MarketWorkspace() {
         setPatterns(window.patterns);
         setPivots(window.pivots);
         setPatternTransitions(window.patternTransitions);
+        setZigZagSwings(window.zigzagSwings);
         setAnalysisStatus(status);
         setPatternStatus(nextPatternStatus);
+        setZigZagStatus(nextZigZagStatus);
         setSelectedPatternKey(null);
       } catch (reason: unknown) {
         if (requestId !== requestIdRef.current) return;
@@ -528,6 +568,8 @@ export function MarketWorkspace() {
         setPatterns([]);
         setPivots([]);
         setPatternTransitions([]);
+        setZigZagSwings([]);
+        setZigZagStatus(null);
         setError(reason instanceof Error ? reason.message : "Chargement analytique impossible.");
       } finally {
         if (requestId === requestIdRef.current) setLoading(false);
@@ -569,6 +611,7 @@ export function MarketWorkspace() {
       setPatternTransitions((current) =>
         mergePatternTransitions(current, older.patternTransitions),
       );
+      setZigZagSwings((current) => mergeZigZagSwings(current, older.zigzagSwings));
     } catch (reason: unknown) {
       setError(reason instanceof Error ? reason.message : "Chargement historique impossible.");
     } finally {
@@ -584,22 +627,23 @@ export function MarketWorkspace() {
     setFocusAnchorTime(null);
 
     try {
-      const [nextCoverages, nextIndicatorRegistry, nextEventRegistry, nextPatternRegistry] = await Promise.all([fetchMarketCoverage(), fetchIndicatorRegistry(), fetchEventRegistry(), fetchPatternRegistry()]);
+      const [nextCoverages, nextIndicatorRegistry, nextEventRegistry, nextPatternRegistry, nextZigZagDefinition] = await Promise.all([fetchMarketCoverage(), fetchIndicatorRegistry(), fetchEventRegistry(), fetchPatternRegistry(), fetchZigZagRegistry()]);
       const nextTimeframe =
         timeframe && nextCoverages.some((item) => item.timeframe === timeframe)
           ? timeframe
           : (preferredCoverage(nextCoverages)?.timeframe ?? null);
       const nextCoverage =
         nextCoverages.find((item) => item.timeframe === nextTimeframe) ?? null;
-      const [window, status, nextPatternStatus] = nextTimeframe
-        ? await Promise.all([fetchInitialWindow(nextTimeframe, nextCoverage), fetchAnalysisStatus(nextTimeframe), fetchPatternStatus(nextTimeframe)])
-        : [{ candles: [], indicators: [], events: [], patterns: [], pivots: [], patternTransitions: [] } satisfies MarketWindow, null, null];
+      const [window, status, nextPatternStatus, nextZigZagStatus] = nextTimeframe
+        ? await Promise.all([fetchInitialWindow(nextTimeframe, nextCoverage), fetchAnalysisStatus(nextTimeframe), fetchPatternStatus(nextTimeframe), fetchZigZagStatus(nextTimeframe)])
+        : [{ candles: [], indicators: [], events: [], patterns: [], pivots: [], patternTransitions: [], zigzagSwings: [] } satisfies MarketWindow, null, null, null];
 
       if (requestId !== requestIdRef.current) return;
       setCoverages(nextCoverages);
       setIndicatorRegistry(nextIndicatorRegistry);
       setEventRegistry(nextEventRegistry);
       setPatternRegistry(nextPatternRegistry);
+      setZigZagDefinition(nextZigZagDefinition);
       setEnabledPatternTypes((current) => current.size > 0 ? current : new Set(nextPatternRegistry.map((item) => item.pattern_type)));
       setTimeframe(nextTimeframe);
       setCandles(window.candles);
@@ -608,8 +652,10 @@ export function MarketWorkspace() {
       setPatterns(window.patterns);
       setPivots(window.pivots);
       setPatternTransitions(window.patternTransitions);
+      setZigZagSwings(window.zigzagSwings);
       setAnalysisStatus(status);
       setPatternStatus(nextPatternStatus);
+      setZigZagStatus(nextZigZagStatus);
     } catch (reason: unknown) {
       if (requestId !== requestIdRef.current) return;
       setError(reason instanceof Error ? reason.message : "Rafraîchissement impossible.");
@@ -757,6 +803,7 @@ export function MarketWorkspace() {
                     <p>Snapshots : {formatCompact(analysisStatus?.indicator_snapshots)}</p>
                     <p className="mt-1">Patterns : {formatCompact(patternStatus?.patterns)}</p>
                     <p className="mt-1">Registry patterns : {patternStatus?.registry_version ?? "—"}</p>
+                    <p className="mt-1">ZigZag : {formatCompact(zigzagStatus?.swings)} swings · {zigzagStatus?.registry_version ?? "—"}</p>
                   </div>
                   <Button variant="outline" size="sm" className="w-full" disabled={!hasOlder || loadingOlder} onClick={() => void loadOlder()}>
                     {loadingOlder ? "Chargement…" : hasOlder ? "Charger plus ancien" : "Début de l'historique"}
@@ -766,6 +813,40 @@ export function MarketWorkspace() {
 
               {leftTool === "indicators" ? (
                 <div className="space-y-3">
+                  <details open className="rounded-lg border bg-background/60 p-3">
+                    <summary className="cursor-pointer select-none text-sm font-medium">Structure · ZigZag</summary>
+                    <p className="mt-1 text-xs text-muted-foreground">{zigzagDefinition?.label ?? "ZigZag ATR"} · swings confirmés uniquement</p>
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      <Toggle label="Afficher" active={showZigZag} onClick={() => setShowZigZag((value) => !value)} />
+                      <Toggle label="HH/HL/LH/LL" active={showZigZagLabels} onClick={() => setShowZigZagLabels((value) => !value)} />
+                      <Toggle label="Pivots" active={showZigZagPivots} onClick={() => setShowZigZagPivots((value) => !value)} />
+                    </div>
+                    <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
+                      <Stat label="Swings" value={formatCompact(zigzagStatus?.swings)} />
+                      <Stat label="Highs" value={formatCompact(zigzagStatus?.highs)} />
+                      <Stat label="Lows" value={formatCompact(zigzagStatus?.lows)} />
+                    </div>
+                    <div className="mt-3 rounded-md border bg-muted/20 p-2 text-[11px] text-muted-foreground">
+                      <p>Seuil : {zigzagStatus ? `${formatNumber(zigzagStatus.reversal_atr, 1)} × ATR${zigzagStatus.atr_period}` : "—"}</p>
+                      <p className="mt-1">Dernière confirmation : {formatDate(zigzagStatus?.last_confirmed_at)}</p>
+                    </div>
+                    {recentZigZagSwings.length > 0 ? (
+                      <div className="mt-3 space-y-1.5">
+                        <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">Derniers swings chargés</p>
+                        {recentZigZagSwings.map((swing) => (
+                          <div key={`${swing.pivot_time}:${swing.kind}`} className="rounded-md border bg-background/70 p-2 text-[11px]">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="font-semibold">{swing.structure_label} · {swing.kind === "high" ? "High" : "Low"}</span>
+                              <span className="tabular-nums">{formatNumber(swing.price, 2)}</span>
+                            </div>
+                            <p className="mt-1 text-muted-foreground">Pivot {formatDate(swing.pivot_time)}</p>
+                            <p className="text-muted-foreground">Confirmé {formatDate(swing.confirmed_at)}</p>
+                            <p className="mt-1 text-muted-foreground">Amplitude {formatNumber(swing.amplitude_pct, 2)} % · {formatNumber(swing.amplitude_atr, 2)} ATR</p>
+                          </div>
+                        ))}
+                      </div>
+                    ) : null}
+                  </details>
                   <div className="flex gap-2">
                     <Button type="button" size="sm" variant="outline" className="flex-1" onClick={resetDisplay}>Vue par défaut</Button>
                     <Button type="button" size="sm" variant="outline" className="flex-1" onClick={hideAllIndicators}>Masquer</Button>
@@ -897,6 +978,7 @@ export function MarketWorkspace() {
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     <Button type="button" size="sm" variant="outline" onClick={() => setLeftTool("indicators")}>Indicateurs</Button>
+                    <Button type="button" size="sm" variant={showZigZag ? "default" : "outline"} onClick={() => setShowZigZag((value) => !value)}>ZigZag</Button>
                     <Button type="button" size="sm" variant={showPatterns ? "default" : "outline"} onClick={() => setShowPatterns((value) => !value)}>Patterns</Button>
                     <Button type="button" size="sm" variant={showEvents ? "default" : "outline"} onClick={() => setShowEvents((value) => !value)}>Events</Button>
                     <Button type="button" size="sm" variant="outline" onClick={() => setBottomTab("explorer")}>Explorer</Button>
@@ -922,12 +1004,16 @@ export function MarketWorkspace() {
                     patterns={visiblePatterns}
                     pivots={selectedPattern ? selectedPatternPivots : pivots}
                     patternTransitions={visiblePatternTransitions}
+                    zigzagSwings={zigzagSwings}
                     selectedPattern={selectedPattern}
                     enabledSeries={enabledSeries}
                     showEvents={showEvents}
                     showPatterns={showPatterns}
                     showPatternMarkers={showPatternMarkers}
                     showPivots={showPivots}
+                    showZigZag={showZigZag}
+                    showZigZagLabels={showZigZagLabels}
+                    showZigZagPivots={showZigZagPivots}
                     focusTime={focusAnchorTime}
                     onHoverCandle={setHoveredCandle}
                     compact
@@ -941,6 +1027,7 @@ export function MarketWorkspace() {
                   <span>{enabledSeries.size.toLocaleString("fr-FR")} séries</span>
                   <span>{visibleEvents.length.toLocaleString("fr-FR")} markers</span>
                   <span>{visiblePatterns.length.toLocaleString("fr-FR")} patterns</span>
+                  <span>{zigzagSwings.length.toLocaleString("fr-FR")} swings ZigZag</span>
                   <span>{loadedSynthetic.toLocaleString("fr-FR")} proxy</span>
                   <span>{formatDate(displayCandle?.open_time)}</span>
                   <span>{displayCandle?.provenance === "synthetic_proxy" ? `proxy ${displayCandle.source_symbol ?? ""}`.trim() : "native"}</span>

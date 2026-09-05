@@ -30,6 +30,8 @@ import type { IndicatorSnapshot, TechnicalEvent } from "@/lib/analysis/types";
 import type { MarketCandle } from "@/lib/market/types";
 import { PATTERN_STATUS_COLORS } from "@/lib/patterns/pattern-ui";
 import type { ChartPattern, PatternPivot, PatternTransition } from "@/lib/patterns/types";
+import { labelZigZagSwings } from "@/lib/zigzag/structure";
+import type { ZigZagSwing } from "@/lib/zigzag/types";
 
 type TradingViewChartProps = {
   candles: MarketCandle[];
@@ -38,6 +40,7 @@ type TradingViewChartProps = {
   patterns: ChartPattern[];
   pivots: PatternPivot[];
   patternTransitions: PatternTransition[];
+  zigzagSwings: ZigZagSwing[];
   selectedPattern: ChartPattern | null;
   timeframe: string;
   enabledSeries: ReadonlySet<string>;
@@ -45,6 +48,9 @@ type TradingViewChartProps = {
   showPatterns: boolean;
   showPatternMarkers: boolean;
   showPivots: boolean;
+  showZigZag: boolean;
+  showZigZagLabels: boolean;
+  showZigZagPivots: boolean;
   focusTime?: string | null;
   onHoverCandle?: (candle: MarketCandle | null) => void;
   compact?: boolean;
@@ -58,6 +64,9 @@ type ChartBundle = {
   rawVolumeSeries: ISeriesApi<"Histogram"> | null;
   markerApi: ISeriesMarkersPluginApi<Time> | null;
   patternSeries: ISeriesApi<"Line">[];
+  zigzagSeries: ISeriesApi<"Line"> | null;
+  showZigZagLabels: boolean;
+  showZigZagPivots: boolean;
 };
 
 type ChartDataRef = {
@@ -67,6 +76,7 @@ type ChartDataRef = {
   patterns: ChartPattern[];
   pivots: PatternPivot[];
   patternTransitions: PatternTransition[];
+  zigzagSwings: ZigZagSwing[];
 };
 
 type VisibleRange = ReturnType<ReturnType<IChartApi["timeScale"]>["getVisibleRange"]>;
@@ -163,6 +173,12 @@ function hydrateBundle(
 
   bundle.candleSeries.setData(candleData);
   bundle.rawVolumeSeries?.setData(volumeData(data.candles));
+  bundle.zigzagSeries?.setData(
+    data.zigzagSwings.map((swing) => ({
+      time: toTimestamp(swing.pivot_time),
+      value: swing.price,
+    } satisfies LineData<UTCTimestamp>)),
+  );
 
   for (const [key, series] of bundle.lineSeries) {
     series.setData(lineData(data.indicators, key));
@@ -202,7 +218,18 @@ function hydrateBundle(
       color: "#a1a1aa",
       text: pivot.kind === "high" ? "PH" : "PL",
     }));
-    const markers = [...eventMarkers, ...transitionMarkers, ...pivotMarkers].sort(
+    const zigzagMarkers: SeriesMarker<Time>[] = bundle.showZigZagLabels || bundle.showZigZagPivots
+      ? labelZigZagSwings(data.zigzagSwings).map((swing) => ({
+          time: toTimestamp(swing.pivot_time),
+          position: swing.kind === "high" ? "aboveBar" : "belowBar",
+          shape: "circle",
+          color: swing.kind === "high" ? "#f59e0b" : "#38bdf8",
+          text: bundle.showZigZagLabels
+            ? swing.structure_label
+            : swing.kind === "high" ? "ZH" : "ZL",
+        }))
+      : [];
+    const markers = [...eventMarkers, ...transitionMarkers, ...pivotMarkers, ...zigzagMarkers].sort(
       (left, right) => Number(left.time) - Number(right.time),
     );
     bundle.markerApi.setMarkers(markers);
@@ -225,6 +252,7 @@ export function TradingViewChart({
   patterns,
   pivots,
   patternTransitions,
+  zigzagSwings,
   selectedPattern,
   timeframe,
   enabledSeries,
@@ -232,6 +260,9 @@ export function TradingViewChart({
   showPatterns,
   showPatternMarkers,
   showPivots,
+  showZigZag,
+  showZigZagLabels,
+  showZigZagPivots,
   focusTime = null,
   onHoverCandle,
   compact = false,
@@ -240,7 +271,7 @@ export function TradingViewChart({
   const bundleRef = useRef<ChartBundle | null>(null);
   const hoverCallbackRef = useRef(onHoverCandle);
   const candleByTimestampRef = useRef(new Map<UTCTimestamp, MarketCandle>());
-  const dataRef = useRef<ChartDataRef>({ candles, indicators, events, patterns, pivots, patternTransitions });
+  const dataRef = useRef<ChartDataRef>({ candles, indicators, events, patterns, pivots, patternTransitions, zigzagSwings });
   const visibleRangeRef = useRef<VisibleRange>(null);
 
   const enabledSignature = useMemo(
@@ -262,8 +293,8 @@ export function TradingViewChart({
     : Math.max(760, 560 + activePaneNames.length * 150);
 
   useEffect(() => {
-    dataRef.current = { candles, indicators, events, patterns, pivots, patternTransitions };
-  }, [candles, events, indicators, patternTransitions, patterns, pivots]);
+    dataRef.current = { candles, indicators, events, patterns, pivots, patternTransitions, zigzagSwings };
+  }, [candles, events, indicators, patternTransitions, patterns, pivots, zigzagSwings]);
 
   useEffect(() => {
     hoverCallbackRef.current = onHoverCandle;
@@ -398,7 +429,18 @@ export function TradingViewChart({
       }
     }
 
-    const markerApi = showEvents || showPatternMarkers || showPivots || selectedPattern
+    const zigzagSeries = showZigZag
+      ? chart.addSeries(LineSeries, {
+          color: "#f4f4f5",
+          lineWidth: 2,
+          lineStyle: LineStyle.Solid,
+          priceLineVisible: false,
+          lastValueVisible: false,
+          title: "ZigZag ATR",
+        })
+      : null;
+
+    const markerApi = showEvents || showPatternMarkers || showPivots || selectedPattern || (showZigZag && (showZigZagLabels || showZigZagPivots))
       ? createSeriesMarkers(candleSeries, [])
       : null;
 
@@ -420,6 +462,9 @@ export function TradingViewChart({
       rawVolumeSeries,
       markerApi,
       patternSeries,
+      zigzagSeries,
+      showZigZagLabels,
+      showZigZagPivots,
     };
     bundleRef.current = bundle;
 
@@ -437,6 +482,7 @@ export function TradingViewChart({
         patternTransitions: showPatternMarkers
           ? dataRef.current.patternTransitions
           : [],
+        zigzagSwings: showZigZag ? dataRef.current.zigzagSwings : [],
       },
       visibleRangeRef.current,
     );
@@ -457,6 +503,9 @@ export function TradingViewChart({
     showPatternMarkers,
     showPatterns,
     showPivots,
+    showZigZag,
+    showZigZagLabels,
+    showZigZagPivots,
     timeframe,
   ]);
 
@@ -470,6 +519,7 @@ export function TradingViewChart({
       patterns,
       pivots: selectedPattern ? pivots : showPivots ? pivots : [],
       patternTransitions: showPatternMarkers ? patternTransitions : [],
+      zigzagSwings: showZigZag ? zigzagSwings : [],
     });
   }, [
     candles,
@@ -481,6 +531,10 @@ export function TradingViewChart({
     selectedPattern,
     showPatternMarkers,
     showPivots,
+    showZigZag,
+    showZigZagLabels,
+    showZigZagPivots,
+    zigzagSwings,
   ]);
 
   useEffect(() => {
