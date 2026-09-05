@@ -4,9 +4,9 @@
 
 ## État global
 
-- **Phase actuelle** : `P6A — Forward Analysis Backend`.
-- **Statut** : implémenté dans le lot P6A ; validation locale utilisateur requise avant P6B.
-- **Dernier jalon validé** : `p5-chart-patterns` (`86b4ed5`).
+- **Phase actuelle** : `P6B — Forward Analysis Frontend`.
+- **Statut** : implémenté dans le lot P6B ; validation locale utilisateur requise avant commit/tag.
+- **Dernier jalon validé** : `p6a-forward-analysis-backend` (`43e1b79`).
 - **Instrument canonique** : Binance Spot `BTCUSDC`.
 - **Backend** : FastAPI + SQLAlchemy + Alembic.
 - **Frontend** : Next.js + TypeScript + pnpm + shadcn/ui + TradingView Lightweight Charts™.
@@ -20,8 +20,9 @@
 - P3 Market UI — validé fonctionnellement.
 - P4 Indicators & Events — tag `p4-indicators-events`.
 - P5 Chart Patterns — tag `p5-chart-patterns`; moteur P5.v2 utilisable mais encore expérimental et à recalibrer plus tard.
+- P6A Forward Analysis Backend — tag `p6a-forward-analysis-backend` (`43e1b79`).
 
-## P6A — implémenté dans ce lot
+## P6A — backend validé
 
 ### Context resolver `p6.v1`
 
@@ -55,31 +56,54 @@ POST /api/v1/analysis/forward
 GET  /api/v1/analysis/runs/{run_key}
 ```
 
-### Stockage
+Validation locale finale P6A : Ruff PASS, mypy PASS sur 70 sources, 40 tests PASS. Smoke tests réels validés sur contexte, persistance, censure, séquence et forward séquence.
 
-Migration `0007_forward_analysis`, table `analysis_runs`.
+## P6B — implémenté dans ce lot
 
-Les runs stockent définition, versions, horizons, seuils, nombre d'anchors et résumé. Les matrices détaillées restent recalculables.
+### Forward Analysis Explorer
 
-## Validation du lot P6A
+Nouveau panneau sous le workspace marché :
+
+- mode `Contexte` : anchor event/pattern + conditions indicateur/event/pattern ;
+- mode `Séquence` : 2..10 étapes côté contrat, fenêtre `within_bars`, conditions finales ;
+- plage temporelle optionnelle ;
+- horizons configurables ;
+- seuils first-hit haut/bas ;
+- persistance du résumé du run optionnelle ;
+- réutilisation des registries déjà chargés par `MarketWorkspace` ;
+- aucun calcul technique dans le navigateur.
+
+### Résultats
+
+- `n` et garde-fou échantillon faible ;
+- moyenne + médiane + P25/P75 ;
+- excursions haute/basse ;
+- first-hit haut/bas/ambigu/aucun ;
+- nombre de séries censurées ;
+- provenance `native` / `synthetic_proxy` ;
+- tableau occurrence par occurrence pour l'horizon sélectionné ;
+- run key visible si `persist_run=true`.
+
+L'UI utilise le libellé **excursion basse** : la valeur peut être positive si le plus bas futur reste au-dessus du close de référence.
+
+## Validation P6B
 
 ```text
-make backend-install
-make migrate
-make backend-check
+make frontend-check
 ```
 
-Puis smoke test via Swagger sur `/analysis/resolve`, `/resolve-sequence`, `/forward`.
+Puis smoke tests `1d` documentés dans `P6B_APPLY.md` :
 
-Commencer par `1d` avant toute analyse large sur `1m`.
-
-## P6B — non commencé
-
-Frontend séparé prévu après validation P6A : builder de contexte/séquence, horizons/first-hit, résultats/statistiques et navigation occurrence → chart.
+```text
+Contexte EMA20/50↑ + RSI14 50..60 : n attendu = 5
+Séquence RSI50↑ → EMA20/50↑ <=20 bars : n attendu = 22
+H20 séquence : 21 complètes / 22, dernier anchor censuré
+```
 
 ## Garde-fous
 
 - un anchor est résolu avant toute lecture du futur ;
 - un outcome futur ne peut jamais modifier son propre échantillon ;
 - aucune notion buy/sell/position/trade/PnL ;
-- les figures P5 restent expérimentales et filtrables par qualité.
+- les figures P5 restent expérimentales et filtrables par qualité ;
+- P6B ne contient aucun fichier backend ni migration.

@@ -19,15 +19,26 @@ Tag : `p5-chart-patterns`.
 
 ## P6 — Analytical Context & Forward Outcomes [~]
 
-### P6A — Backend [~]
+### P6A — Backend [x]
 
-Lot implémenté : context resolver `p6.v1`, sequence resolver `p6.v1`, anchors figés, forward outcomes multi-horizon, max upside/downside, temps aux extrêmes, first-hit, censure, gaps futurs, statistiques descriptives, `analysis_runs` et API.
+Context resolver `p6.v1`, sequence resolver `p6.v1`, anchors figés, forward outcomes multi-horizon, excursions, temps aux extrêmes, first-hit, censure, gaps futurs, statistiques descriptives, `analysis_runs` et API.
 
-À valider localement avant commit/tag.
+Tag : `p6a-forward-analysis-backend` (`43e1b79`).
 
-### P6B — Frontend [ ]
+### P6B — Frontend [~]
 
-Lot séparé après validation P6A : builder shadcn de contextes/séquences, horizons/seuils, résultats, statistiques, inspection des occurrences et navigation vers TradingView.
+Lot implémenté, validation locale requise :
+
+- builder contexte ;
+- builder séquence ;
+- conditions indicateur / event / pattern ;
+- horizons / seuils first-hit / plage / max occurrences ;
+- résultats agrégés ;
+- inspection par horizon ;
+- censure et provenance proxy visibles ;
+- garde-fou petits échantillons.
+
+Tag prévu après validation : `p6b-forward-analysis-frontend`.
 
 ## P7 — Pattern Validation & Calibration [ ]
 
@@ -35,7 +46,7 @@ Corpus d'exemples, faux positifs/faux négatifs, audit ChartSchool pattern par p
 
 ## P8 — Analytical Explorer hardening [ ]
 
-Comparaisons de sous-contextes, baseline descriptive, pagination, exports éventuels et caches mesurés.
+Comparaisons de sous-contextes, baseline descriptive, navigation occurrence → chart, pagination, exports éventuels et caches mesurés.
 
 ## P9 — Performance & hardening [ ]
 

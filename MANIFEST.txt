@@ -1,38 +1,27 @@
-P6A Forward Analysis Backend overlay
+P6B — Forward Analysis Frontend
+Base attendue : p6a-forward-analysis-backend (43e1b79)
+Scope : frontend + documentation uniquement
+Backend : aucun fichier
+Migration : aucune
 
-ARCHITECTURE.md
-CURRENT_STATE.md
-P6A_APPLY.md
-README.md
-ROADMAP.md
-backend/app/api/router.py
-backend/app/api/routes/forward_analysis.py
-backend/app/contexts/README.md
-backend/app/contexts/__init__.py
-backend/app/contexts/domain.py
-backend/app/contexts/schemas.py
-backend/app/contexts/service.py
-backend/app/forward_analysis/README.md
-backend/app/forward_analysis/__init__.py
-backend/app/forward_analysis/domain.py
-backend/app/forward_analysis/engine.py
-backend/app/forward_analysis/models.py
-backend/app/forward_analysis/repository.py
-backend/app/forward_analysis/schemas.py
-backend/app/forward_analysis/service.py
-backend/app/sequences/README.md
-backend/app/sequences/__init__.py
-backend/app/sequences/domain.py
-backend/app/sequences/schemas.py
-backend/app/sequences/service.py
-backend/migrations/env.py
-backend/migrations/versions/0007_forward_analysis.py
-backend/pyproject.toml
-backend/tests/test_forward_analysis.py
-backend/tests/test_forward_analysis_api.py
-docs/05_CONTEXTS_SEQUENCES.md
-docs/07_FORWARD_ANALYSIS.md
-docs/08_STORAGE_MODEL.md
-docs/09_API_CONTRACT.md
-docs/11_TESTING_QUALITY.md
-docs/DECISIONS.md
+Fichiers :
+- frontend/src/components/analysis/ForwardAnalysisPanel.tsx
+- frontend/src/components/market/MarketWorkspace.tsx
+- frontend/src/lib/forward-analysis/api.ts
+- frontend/src/lib/forward-analysis/types.ts
+- CURRENT_STATE.md
+- ROADMAP.md
+- docs/10_FRONTEND.md
+- P6B_APPLY.md
+- MANIFEST.txt
+
+Contrôles effectués dans l'environnement de génération :
+- TypeScript isolé strict sur les nouveaux fichiers P6B : PASS
+- noUnusedLocals / noUnusedParameters sur les nouveaux fichiers : PASS
+- parsing/transpilation TSX des fichiers modifiés : PASS
+- diff MarketWorkspace vs P5B : import + montage du panneau uniquement
+- présence de fichier backend dans le lot : NON
+
+Validation définitive à exécuter dans le dépôt utilisateur :
+- make frontend-check
+- smoke tests P6B décrits dans P6B_APPLY.md

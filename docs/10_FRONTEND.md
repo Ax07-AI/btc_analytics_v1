@@ -96,3 +96,87 @@ Puis validation visuelle sur `http://localhost:3000` avec FastAPI démarré.
 La page Market charge candles, indicator snapshots et events pour la même fenêtre temporelle. Elle propose des toggles pour EMA20/50/200, Bollinger, Donchian, RSI, MACD et markers. RSI et MACD utilisent les panes natives Lightweight Charts 5.2 ; les events utilisent `createSeriesMarkers`.
 
 Le frontend ne calcule ni EMA, ni RSI, ni règle d'event. Il ne fait que projeter les contrats FastAPI.
+
+## P5 — figures chartistes
+
+Le workspace affiche les patterns P5.v2 issus de FastAPI. Les overlays sont filtrés par statut et qualité, les pivots globaux sont masqués par défaut, et un mode focus permet d'inspecter une figure avec ses points, segments et métriques. Le frontend ne détecte aucun pattern.
+
+## P6B — Forward Analysis Explorer
+
+### Flux
+
+```text
+registries P4/P5 déjà chargés par MarketWorkspace
+                ↓
+       ForwardAnalysisPanel
+                ↓
+ POST /api/v1/analysis/forward
+                ↓
+ statistiques + occurrences + censure + provenance
+```
+
+`ForwardAnalysisPanel` est remonté avec `key={timeframe}`. Un changement de timeframe remet donc à zéro le formulaire et les résultats P6B, ce qui évite d'afficher un run d'un timeframe précédent comme s'il appartenait au nouveau.
+
+### Builder de contexte
+
+L'UI peut définir :
+
+- anchor event ;
+- anchor transition de pattern ;
+- condition indicateur au temps T ;
+- event dans les N bougies précédentes ;
+- transition de pattern dans les N bougies précédentes ;
+- qualité minimale P5.v2 pour une condition pattern.
+
+Les valeurs proposées viennent des registries déjà chargés par le parent. Aucun nom d'indicateur, event ou pattern n'est recalculé dans le navigateur.
+
+### Builder de séquence
+
+Une séquence contient au moins deux étapes. Chaque étape après la première expose `within_bars`. La dernière étape est l'anchor final ; des conditions finales peuvent ensuite être appliquées au même mécanisme que le builder de contexte.
+
+### Paramètres forward
+
+- horizons : entiers entre 1 et 2000 bougies ;
+- maximum d'occurrences : 1..5000 ;
+- first-hit haut/bas : pourcentages positifs <= 100 ;
+- plage temporelle optionnelle convertie en ISO UTC ;
+- persistance du résumé de run optionnelle.
+
+### Présentation des résultats
+
+Pour l'horizon sélectionné :
+
+- occurrences complètes / total ;
+- moyenne et médiane ;
+- P25/P75 ;
+- excursions moyenne haute/basse ;
+- positifs / négatifs ;
+- first-hit haut/bas/ambigu/aucun ;
+- censure ;
+- provenance proxy ;
+- détail occurrence par occurrence.
+
+Le terme **excursion basse** est volontaire. `max_downside_pct` peut être positif si tous les lows futurs restent au-dessus du close de référence ; afficher « baisse maximale +x % » serait trompeur.
+
+### Petits échantillons
+
+L'interface affiche un avertissement :
+
+- `n < 30` : échantillon faible, lecture descriptive uniquement ;
+- `30 <= n < 100` : échantillon limité, prudence sur les moyennes et taux.
+
+Il ne s'agit pas d'un test de significativité statistique et aucune conclusion de trading n'est produite.
+
+### Non-responsabilités
+
+P6B ne calcule pas :
+
+- indicateurs ;
+- events ;
+- patterns ;
+- anchors ;
+- rendements futurs ;
+- MFE/MAE ;
+- first-hit.
+
+Tous ces éléments viennent du backend P6A/P4/P5. Le frontend ne fait que construire la requête et présenter la réponse.

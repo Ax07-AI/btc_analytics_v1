@@ -11,6 +11,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
+import { ForwardAnalysisPanel } from "@/components/analysis/ForwardAnalysisPanel";
 import { TradingViewChart } from "@/components/market/TradingViewChart";
 import {
   fetchAnalysisStatus,
@@ -1097,6 +1098,16 @@ export function MarketWorkspace() {
             )}
           </CardContent>
         </Card>
+
+        {timeframe ? (
+          <ForwardAnalysisPanel
+            key={timeframe}
+            timeframe={timeframe}
+            indicatorRegistry={indicatorRegistry}
+            eventRegistry={eventRegistry}
+            patternRegistry={patternRegistry}
+          />
+        ) : null}
       </div>
     </main>
   );
