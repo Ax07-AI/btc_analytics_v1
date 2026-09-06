@@ -77,3 +77,9 @@ Une décision `Acceptée` peut évoluer, mais son remplacement doit être explic
 | D-040 | Un double first-hit dans la même bougie OHLC est `ambiguous_same_candle` | Acceptée |
 | D-041 | P6A persiste le run et son résumé, pas toutes les matrices détaillées d'outcomes | Acceptée |
 | D-042 | P6A.v1 utilise une politique déterministe du chemin antérieur valide le plus proche pour les séquences | Acceptée |
+
+## Mise à jour CSV — 2026-09-06
+
+| ID | Décision | Statut |
+|---|---|---|
+| D-043 | Les exports CSV peuvent utiliser des proxies explicitement marqués : BTCBUSD agrégé depuis 1d pour les gaps structurels 3d/1w et Coinbase BTC-USD agrégé depuis 1h pour les interruptions Binance 4h ; cela ne modifie pas la source canonique PostgreSQL BTCUSDC | Acceptée |

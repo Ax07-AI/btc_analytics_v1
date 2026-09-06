@@ -247,3 +247,20 @@ Ajouts frontend :
 - overlay diagnostic sur Lightweight Charts, séparé des patterns P5 de production.
 
 Validation restante : `make frontend-check` puis smoke tests visuels sur les snapshots P8A disponibles.
+
+## CSV market-data handoff — 2026-09-06
+
+Les exports `docs/btc_candles` disposent maintenant de `scripts/fill_csv_gaps.py`
+et `scripts/sync_csv_candles.py`. Le remplissage reutilise les archives Binance
+Vision et Coinbase BTC-USD pour les interruptions historiques indisponibles chez
+Binance. Il a ajoute 1 228 bougies aux CSV ; les quatre timeframes cibles `4h`,
+`1d`, `3d` et `1w` sont maintenant continus. Les lignes non natives portent
+`provenance=synthetic_proxy`, `source_symbol` et `provenance_note`.
+Les commandes `market-sync-csv` et `market-sync-csv-all` mettent a jour la base
+puis les CSV.
+
+Le 2026-09-06, la synchronisation Binance a ete executee sur les CSV, puis le
+controle de remplissage a confirme l'absence de trous. Les quatre timeframes
+cibles se terminent aux ouvertures UTC `2026-09-06 20:00` (`4h`),
+`2026-09-06 00:00` (`1d`), `2026-09-04 00:00` (`3d`) et `2026-08-31 00:00`
+(`1w`).

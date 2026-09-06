@@ -8,7 +8,7 @@ endif
 
 TIMEFRAME ?= 1h
 
-.PHONY: setup env db-up db-down backend-install backend-dev backend-test backend-check migrate frontend-install frontend-ui-init frontend-dev frontend-check check market-backfill market-backfill-all market-sync market-sync-all market-repair market-repair-all market-fill-continuity market-fill-continuity-all analysis-build analysis-build-all patterns-build patterns-build-all patterns-calibrate patterns-calibrate-all zigzag-build zigzag-build-all
+.PHONY: setup env db-up db-down backend-install backend-dev backend-test backend-check migrate frontend-install frontend-ui-init frontend-dev frontend-check check market-backfill market-backfill-all market-sync market-sync-all market-sync-csv market-sync-csv-all market-csv-sync market-csv-sync-all market-repair market-repair-all market-fill-continuity market-fill-continuity-all analysis-build analysis-build-all patterns-build patterns-build-all patterns-calibrate patterns-calibrate-all zigzag-build zigzag-build-all
 
 env:
 	@$(COPY_ENV)
@@ -48,6 +48,22 @@ market-sync: env
 
 market-sync-all: env
 	cd backend && uv run python -m app.market_data.cli incremental --all
+
+market-csv-sync: env
+	python scripts/sync_csv_candles.py --timeframe $(TIMEFRAME) --apply
+	python scripts/fill_csv_gaps.py --timeframe $(TIMEFRAME) --apply
+
+market-csv-sync-all: env
+	python scripts/sync_csv_candles.py --all --apply
+	python scripts/fill_csv_gaps.py --all --apply
+
+market-sync-csv: env
+	$(MAKE) market-sync TIMEFRAME=$(TIMEFRAME)
+	$(MAKE) market-csv-sync TIMEFRAME=$(TIMEFRAME)
+
+market-sync-csv-all: env
+	$(MAKE) market-sync-all
+	$(MAKE) market-csv-sync-all
 
 market-repair: env
 	cd backend && uv run python -m app.market_data.cli repair --timeframe $(TIMEFRAME)
