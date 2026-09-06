@@ -441,3 +441,22 @@ P6A est backend-only. Aucun calcul P6A canonique n'est ajouté au frontend avant
 ### Performance
 
 La V1 privilégie la correction : le futur est lu par anchor sur un horizon borné. Les recherches massives `1m` doivent être benchmarkées avant ajout éventuel d'un mode batch SQL. Le contrat API doit rester stable si cette optimisation est introduite.
+
+
+## P8B — Pattern Calibration UI
+
+P8B ajoute une projection diagnostique sans nouvelle logique métier :
+
+```text
+FastAPI /pattern-calibration/*
+          ↓
+frontend/src/lib/pattern-calibration
+          ↓
+PatternCalibrationPanel (panneau inférieur P7D)
+          ↓ sélection candidat
+MarketWorkspace recharge la fenêtre historique
+          ↓
+TradingViewChart overlay diagnostic
+```
+
+Le candidat P8A reste distinct d'un `ChartPattern` P5 de production. `TradingViewChart` reçoit donc un `calibrationCandidate` séparé et ne le fusionne pas avec `patterns`. Les points sont projetés tels quels ; aucune trendline, métrique ATR ou décision d'acceptation n'est recalculée dans le navigateur.

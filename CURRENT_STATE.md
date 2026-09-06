@@ -4,9 +4,9 @@
 
 ## État global
 
-- **Phase actuelle** : `P8A — Pattern Validation & Calibration Backend`.
-- **Statut** : lot backend diagnostique prêt pour validation locale ; aucun changement des règles de production P5.v2.
-- **Dernier jalon validé** : `p7d-workbench-ux` (`4b6ffb5`).
+- **Phase actuelle** : `P8B — Pattern Validation & Calibration Frontend`.
+- **Statut** : P8A validé et figé ; lot frontend P8B prêt pour validation locale, sans changement backend ni règles P5.v2.
+- **Dernier jalon validé** : `p8a-pattern-calibration-backend` (`323c0fb`).
 - **Instrument canonique** : Binance Spot `BTCUSDC`.
 - **Backend** : FastAPI + SQLAlchemy + Alembic.
 - **Frontend** : Next.js + TypeScript + pnpm + shadcn/ui + TradingView Lightweight Charts™.
@@ -26,6 +26,7 @@
 - P7C-A ZigZag Backend — tag `p7c-a-zigzag-backend` (`1e1da7d`).
 - P7C-B ZigZag Frontend — tag `p7c-b-zigzag-frontend` (`777100b`).
 - P7D Workbench UX — tag `p7d-workbench-ux` (`4b6ffb5`).
+- P8A Pattern Calibration Backend — tag `p8a-pattern-calibration-backend` (`323c0fb`).
 
 ## P6 — analytique validée
 
@@ -226,3 +227,23 @@ make patterns-calibrate TIMEFRAME=1d
 ```
 
 Garde-fou : P8A ne modifie ni `chart_patterns`, ni `price_pivots`, ni le registry P5 ; aucun outcome P6 n'est utilisé pour accepter/rejeter une figure.
+
+
+## P8B — Pattern Validation & Calibration Frontend
+
+P8B consomme exclusivement les diagnostics P8A et les projette dans le workbench P7D. Il ne redétecte aucune figure et ne modifie aucun seuil P5.v2.
+
+Ajouts frontend :
+
+- client `/pattern-calibration/status`, `/summary` et `/candidates` ;
+- onglet `Calibration` dans le panneau inférieur ;
+- compteurs et versions du snapshot ;
+- comparaison descriptive P5 pivots ↔ ZigZag P7C par type de pattern ;
+- filtres source, acceptation, famille et type ;
+- inspection d'un candidat avec raisons de rejet, flags, métriques et points ;
+- visibilité de `point.time`, `confirmed_at` et `detected_at` pour préserver la lecture causale ;
+- distinction `retained_in_p5_registry=false` pour les candidats acceptés par les règles mais supprimés par déduplication P5 ;
+- rechargement d'une fenêtre historique autour du candidat sélectionné ;
+- overlay diagnostic sur Lightweight Charts, séparé des patterns P5 de production.
+
+Validation restante : `make frontend-check` puis smoke tests visuels sur les snapshots P8A disponibles.

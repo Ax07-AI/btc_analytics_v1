@@ -179,3 +179,25 @@ P8B devra permettre l'inspection visuelle avant toute modification des seuils de
 P8A n'utilise aucun outcome futur pour décider qu'une figure est valide. Les dates `confirmed_at` des pivots/swings sont conservées et `detected_at` d'un candidat est le maximum des confirmations de ses points constitutifs.
 
 Les breakouts/invalidations restent ceux du moteur P5.v2 et sont donc évalués exactement comme avant.
+
+
+## 13. P8B — inspection frontend
+
+P8B consomme le snapshot P8A sans modifier son contenu. L'objectif est de rendre les diagnostics inspectables avant toute proposition P8C.
+
+Le workbench expose :
+
+- comparaison P5 pivots / ZigZag P7C ;
+- filtres des candidats ;
+- acceptation ou rejet et raisons ordonnées ;
+- métriques P5.v2 ;
+- flags diagnostiques ;
+- points avec temps géométrique et temps de confirmation ;
+- `detected_at` ;
+- `retained_in_p5_registry` pour les candidats P5 concernés.
+
+La sélection d'un candidat ajoute son inspection sans modifier la fenêtre visible du chart. Une action explicite `Voir sur le chart` charge si nécessaire la fenêtre historique correspondante, fusionne ces données avec celles déjà chargées, puis centre le chart. L'overlay diagnostic dédié relie les points fournis par P8A et ne reconstruit aucune règle géométrique dans le frontend.
+
+P8B ne produit aucun matching automatique 1:1 entre un candidat `p5_pivots` et un candidat `zigzag_p7c`. La comparaison reste visuelle et statistique.
+
+Aucun seuil P5.v2 ne doit être modifié avant inspection du corpus et décision explicite P8C.

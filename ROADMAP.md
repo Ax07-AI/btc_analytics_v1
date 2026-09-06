@@ -62,7 +62,7 @@ Tag prévu : `p7a-context-explorer-backend`.
 
 ## P8 — Pattern Validation & Calibration [~]
 
-### P8A — Backend diagnostics [~]
+### P8A — Backend diagnostics [x]
 
 - comparaison `p5_pivots` vs `zigzag_p7c` avec les mêmes règles P5.v2 ;
 - candidats acceptés et rejetés ;
@@ -73,9 +73,24 @@ Tag prévu : `p7a-context-explorer-backend`.
 - API de status/candidates/summary ;
 - aucune modification du registry P5 de production.
 
-### P8B — Frontend inspection [ ]
+Tag : `p8a-pattern-calibration-backend` (`323c0fb`).
 
-Mode d'inspection chart-first : source de pivots, candidats rejetés, points/trendlines, métriques, raisons de rejet et comparaison visuelle P5/ZigZag.
+### P8B — Frontend inspection [~]
+
+Lot frontend prêt pour validation locale :
+
+- onglet Calibration dans le panneau inférieur P7D ;
+- status + résumé comparatif P5/ZigZag ;
+- filtres source / accepté-rejeté / famille / pattern ;
+- liste et inspecteur de candidats ;
+- raisons de rejet, flags et métriques P8A ;
+- distinction candidat P5 accepté mais supprimé par déduplication ;
+- navigation candidat → fenêtre historique du chart ;
+- overlay candidat séparé des patterns P5 de production ;
+- timestamps géométriques / confirmation / détection visibles ;
+- aucun changement backend ni registry P5.
+
+Tag prévu : `p8b-pattern-calibration-frontend`.
 
 ### P8C — Calibration production [ ]
 
@@ -138,3 +153,16 @@ Périmètre frontend uniquement. Une fois validé, P7B peut être commit/tagué 
 - [x] commit/tag `p7d-workbench-ux` (`4b6ffb5`)
 
 P7D reste frontend uniquement. La phase suivante recommandée est P8 Pattern Validation & Calibration.
+
+### P8B — Pattern Calibration Frontend
+
+- [x] client TypeScript `/pattern-calibration/*`
+- [x] onglet Calibration intégré au workbench chart-first
+- [x] snapshot P5/ZigZag et comparaison par pattern
+- [x] filtres serveur des candidats
+- [x] détail rejet / métriques / points causaux
+- [x] navigation et focus chart d'un candidat
+- [x] overlay diagnostic dédié sans recalcul de pattern
+- [ ] `make frontend-check` local
+- [ ] smoke tests visuels BTCUSDC `1d`, puis `4h` et `1h` si snapshots P8A disponibles
+- [ ] commit/tag `p8b-pattern-calibration-frontend`

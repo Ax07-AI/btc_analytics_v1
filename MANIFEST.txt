@@ -1,29 +1,15 @@
-P8A Pattern Validation & Calibration Backend overlay
+P8B Pattern Validation & Calibration Frontend overlay
 
 ARCHITECTURE.md
 CURRENT_STATE.md
-P8A_APPLY.md
+P8B_APPLY.md
 ROADMAP.md
-Makefile
-backend/app/api/router.py
-backend/app/api/routes/pattern_calibration.py
-backend/app/pattern_calibration/README.md
-backend/app/pattern_calibration/__init__.py
-backend/app/pattern_calibration/cli.py
-backend/app/pattern_calibration/domain.py
-backend/app/pattern_calibration/engine.py
-backend/app/pattern_calibration/models.py
-backend/app/pattern_calibration/registry.py
-backend/app/pattern_calibration/repository.py
-backend/app/pattern_calibration/schemas.py
-backend/app/pattern_calibration/service.py
-backend/migrations/env.py
-backend/migrations/versions/0010_pattern_calibration.py
-backend/tests/test_pattern_calibration.py
-backend/tests/test_pattern_calibration_service.py
-backend/tests/test_pattern_calibration_api.py
-docs/08_STORAGE_MODEL.md
-docs/09_API_CONTRACT.md
+MANIFEST.txt
+docs/10_FRONTEND.md
 docs/11_TESTING_QUALITY.md
 docs/14_PATTERN_CALIBRATION.md
-docs/CHART_PATTERN_METHODOLOGY.md
+frontend/src/components/analysis/PatternCalibrationPanel.tsx
+frontend/src/components/market/MarketWorkspace.tsx
+frontend/src/components/market/TradingViewChart.tsx
+frontend/src/lib/pattern-calibration/api.ts
+frontend/src/lib/pattern-calibration/types.ts

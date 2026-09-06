@@ -180,3 +180,30 @@ Les tests couvrent :
 - cycle migration `0010 → 0009 → 0010`.
 
 P8A ne modifie aucun test golden de production P5 : toute variation des patterns P5 existants serait une régression.
+
+
+## P8B — validation frontend calibration
+
+Validation automatisée locale :
+
+```text
+make frontend-check
+  -> pnpm lint
+  -> pnpm typecheck
+  -> pnpm build
+```
+
+Smoke tests minimum sur `BTCUSDC 1d` après `patterns-calibrate` :
+
+1. l'onglet Calibration affiche les mêmes compteurs que `/pattern-calibration/status` ;
+2. le tableau P5/ZigZag correspond à `/summary` ;
+3. les filtres source / accepté-rejeté / famille / type modifient correctement la liste ;
+4. sélectionner un candidat rejeté affiche `primary_rejection_reason`, toutes les raisons, métriques et points ;
+5. sélectionner un candidat accepté P5 affiche l'état de déduplication lorsque disponible ;
+6. le chart recharge la période historique du candidat et le centre ;
+7. les points sont dessinés à `time` et l'inspecteur conserve `confirmed_at` / `detected_at` ;
+8. quitter l'inspection retire l'overlay diagnostic ;
+9. les overlays P5, ZigZag, indicators et events existants restent fonctionnels ;
+10. navigation occurrence P7B et focus pattern P5 continuent de fonctionner sans overlay de calibration résiduel.
+
+Quand des snapshots P8A existent pour `4h` et `1h`, répéter l'inspection visuelle sur ces timeframes conformément au contrat méthodologique P5.

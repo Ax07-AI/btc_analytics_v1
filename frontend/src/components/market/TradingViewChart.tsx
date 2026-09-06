@@ -28,6 +28,7 @@ import {
 } from "@/lib/analysis/indicator-ui";
 import type { IndicatorSnapshot, TechnicalEvent } from "@/lib/analysis/types";
 import type { MarketCandle } from "@/lib/market/types";
+import type { PatternCalibrationCandidate } from "@/lib/pattern-calibration/types";
 import { PATTERN_STATUS_COLORS } from "@/lib/patterns/pattern-ui";
 import type { ChartPattern, PatternPivot, PatternTransition } from "@/lib/patterns/types";
 import { labelZigZagSwings } from "@/lib/zigzag/structure";
@@ -42,6 +43,8 @@ type TradingViewChartProps = {
   patternTransitions: PatternTransition[];
   zigzagSwings: ZigZagSwing[];
   selectedPattern: ChartPattern | null;
+  calibrationCandidate: PatternCalibrationCandidate | null;
+  calibrationFocusRange?: { from: string; to: string } | null;
   timeframe: string;
   enabledSeries: ReadonlySet<string>;
   showEvents: boolean;
@@ -65,6 +68,7 @@ type ChartBundle = {
   markerApi: ISeriesMarkersPluginApi<Time> | null;
   patternSeries: ISeriesApi<"Line">[];
   zigzagSeries: ISeriesApi<"Line"> | null;
+  calibrationSeries: ISeriesApi<"Line"> | null;
   showZigZagLabels: boolean;
   showZigZagPivots: boolean;
 };
@@ -77,6 +81,7 @@ type ChartDataRef = {
   pivots: PatternPivot[];
   patternTransitions: PatternTransition[];
   zigzagSwings: ZigZagSwing[];
+  calibrationCandidate: PatternCalibrationCandidate | null;
 };
 
 type VisibleRange = ReturnType<ReturnType<IChartApi["timeScale"]>["getVisibleRange"]>;
@@ -229,7 +234,16 @@ function hydrateBundle(
             : swing.kind === "high" ? "ZH" : "ZL",
         }))
       : [];
-    const markers = [...eventMarkers, ...transitionMarkers, ...pivotMarkers, ...zigzagMarkers].sort(
+    const calibrationMarkers: SeriesMarker<Time>[] = data.calibrationCandidate
+      ? data.calibrationCandidate.points.map((point) => ({
+          time: toTimestamp(point.time),
+          position: point.kind === "high" ? "aboveBar" : "belowBar",
+          shape: "circle",
+          color: data.calibrationCandidate?.pivot_source === "p5_pivots" ? "#38bdf8" : "#f59e0b",
+          text: point.kind === "high" ? "CH" : point.kind === "low" ? "CL" : "C",
+        }))
+      : [];
+    const markers = [...eventMarkers, ...transitionMarkers, ...pivotMarkers, ...zigzagMarkers, ...calibrationMarkers].sort(
       (left, right) => Number(left.time) - Number(right.time),
     );
     bundle.markerApi.setMarkers(markers);
@@ -254,6 +268,8 @@ export function TradingViewChart({
   patternTransitions,
   zigzagSwings,
   selectedPattern,
+  calibrationCandidate,
+  calibrationFocusRange = null,
   timeframe,
   enabledSeries,
   showEvents,
@@ -271,7 +287,7 @@ export function TradingViewChart({
   const bundleRef = useRef<ChartBundle | null>(null);
   const hoverCallbackRef = useRef(onHoverCandle);
   const candleByTimestampRef = useRef(new Map<UTCTimestamp, MarketCandle>());
-  const dataRef = useRef<ChartDataRef>({ candles, indicators, events, patterns, pivots, patternTransitions, zigzagSwings });
+  const dataRef = useRef<ChartDataRef>({ candles, indicators, events, patterns, pivots, patternTransitions, zigzagSwings, calibrationCandidate });
   const visibleRangeRef = useRef<VisibleRange>(null);
 
   const enabledSignature = useMemo(
@@ -293,8 +309,8 @@ export function TradingViewChart({
     : Math.max(760, 560 + activePaneNames.length * 150);
 
   useEffect(() => {
-    dataRef.current = { candles, indicators, events, patterns, pivots, patternTransitions, zigzagSwings };
-  }, [candles, events, indicators, patternTransitions, patterns, pivots, zigzagSwings]);
+    dataRef.current = { candles, indicators, events, patterns, pivots, patternTransitions, zigzagSwings, calibrationCandidate };
+  }, [calibrationCandidate, candles, events, indicators, patternTransitions, patterns, pivots, zigzagSwings]);
 
   useEffect(() => {
     hoverCallbackRef.current = onHoverCandle;
@@ -440,7 +456,24 @@ export function TradingViewChart({
         })
       : null;
 
-    const markerApi = showEvents || showPatternMarkers || showPivots || selectedPattern || (showZigZag && (showZigZagLabels || showZigZagPivots))
+    const calibrationSeries = calibrationCandidate
+      ? chart.addSeries(LineSeries, {
+          color: calibrationCandidate.pivot_source === "p5_pivots" ? "#38bdf8" : "#f59e0b",
+          lineWidth: 4,
+          lineStyle: calibrationCandidate.accepted ? LineStyle.Solid : LineStyle.Dashed,
+          priceLineVisible: false,
+          lastValueVisible: false,
+          title: `${calibrationCandidate.pivot_source === "p5_pivots" ? "P5" : "ZigZag"} · ${calibrationCandidate.pattern_type}`,
+        })
+      : null;
+    calibrationSeries?.setData(
+      calibrationCandidate?.points.map((point) => ({
+        time: toTimestamp(point.time),
+        value: point.price,
+      })) ?? [],
+    );
+
+    const markerApi = showEvents || showPatternMarkers || showPivots || selectedPattern || calibrationCandidate || (showZigZag && (showZigZagLabels || showZigZagPivots))
       ? createSeriesMarkers(candleSeries, [])
       : null;
 
@@ -463,6 +496,7 @@ export function TradingViewChart({
       markerApi,
       patternSeries,
       zigzagSeries,
+      calibrationSeries,
       showZigZagLabels,
       showZigZagPivots,
     };
@@ -483,6 +517,7 @@ export function TradingViewChart({
           ? dataRef.current.patternTransitions
           : [],
         zigzagSwings: showZigZag ? dataRef.current.zigzagSwings : [],
+        calibrationCandidate: dataRef.current.calibrationCandidate,
       },
       visibleRangeRef.current,
     );
@@ -494,6 +529,7 @@ export function TradingViewChart({
     };
   }, [
     activePaneNames,
+    calibrationCandidate,
     chartHeight,
     enabledSeries,
     enabledSignature,
@@ -520,8 +556,10 @@ export function TradingViewChart({
       pivots: selectedPattern ? pivots : showPivots ? pivots : [],
       patternTransitions: showPatternMarkers ? patternTransitions : [],
       zigzagSwings: showZigZag ? zigzagSwings : [],
+      calibrationCandidate,
     });
   }, [
+    calibrationCandidate,
     candles,
     events,
     indicators,
@@ -551,6 +589,21 @@ export function TradingViewChart({
       to: (Number(to) + padding) as UTCTimestamp,
     });
   }, [selectedPattern]);
+
+  useEffect(() => {
+    if (!calibrationFocusRange) return;
+    const bundle = bundleRef.current;
+    if (!bundle) return;
+
+    const from = toTimestamp(calibrationFocusRange.from);
+    const to = toTimestamp(calibrationFocusRange.to);
+    const duration = Math.max(60, Number(to) - Number(from));
+    const padding = Math.max(60, Math.round(duration * 0.25));
+    bundle.chart.timeScale().setVisibleRange({
+      from: (Number(from) - padding) as UTCTimestamp,
+      to: (Number(to) + padding) as UTCTimestamp,
+    });
+  }, [calibrationFocusRange]);
 
   useEffect(() => {
     const bundle = bundleRef.current;

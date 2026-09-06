@@ -12,6 +12,7 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { ContextExplorerPanel } from "@/components/analysis/ContextExplorerPanel";
+import { PatternCalibrationPanel } from "@/components/analysis/PatternCalibrationPanel";
 import {
   ForwardAnalysisPanel,
   ForwardAnalysisResultsPanel,
@@ -46,6 +47,7 @@ import type { ForwardAnalysisResponse } from "@/lib/forward-analysis/types";
 import { fetchCandles, fetchMarketCoverage } from "@/lib/market/api";
 import { clampIso, timeframeToMs } from "@/lib/market/timeframes";
 import type { MarketCandle, MarketCoverage } from "@/lib/market/types";
+import type { PatternCalibrationCandidate } from "@/lib/pattern-calibration/types";
 import {
   fetchPatternPivots,
   fetchPatternRegistry,
@@ -117,7 +119,7 @@ type MarketWindow = {
 };
 
 type LeftTool = "market" | "indicators" | "markers" | "patterns" | "explorer";
-type BottomTab = "results" | "occurrences" | "explorer";
+type BottomTab = "results" | "occurrences" | "explorer" | "calibration";
 
 function mergeByTime<T extends { open_time: string }>(current: T[], incoming: T[]): T[] {
   const byOpenTime = new Map<string, T>();
@@ -135,6 +137,14 @@ function mergeEvents(current: TechnicalEvent[], incoming: TechnicalEvent[]): Tec
   }
   return [...byIdentity.values()].sort(
     (a, b) => Date.parse(a.open_time) - Date.parse(b.open_time),
+  );
+}
+
+function mergePatterns(current: ChartPattern[], incoming: ChartPattern[]): ChartPattern[] {
+  const byKey = new Map(current.map((item) => [item.pattern_key, item]));
+  for (const item of incoming) byKey.set(item.pattern_key, item);
+  return [...byKey.values()].sort(
+    (a, b) => Date.parse(a.detected_at) - Date.parse(b.detected_at),
   );
 }
 
@@ -251,6 +261,8 @@ export function MarketWorkspace() {
   const [enabledPatternStatuses, setEnabledPatternStatuses] = useState<Set<ChartPatternStatus>>(() => new Set(DEFAULT_PATTERN_STATUSES));
   const [minPatternQuality, setMinPatternQuality] = useState(DEFAULT_PATTERN_QUALITY);
   const [selectedPatternKey, setSelectedPatternKey] = useState<string | null>(null);
+  const [selectedCalibrationCandidate, setSelectedCalibrationCandidate] = useState<PatternCalibrationCandidate | null>(null);
+  const [calibrationFocusRange, setCalibrationFocusRange] = useState<{ from: string; to: string } | null>(null);
   const [enabledSeries, setEnabledSeries] = useState<Set<string>>(
     () => new Set(DEFAULT_ENABLED_SERIES),
   );
@@ -634,6 +646,8 @@ export function MarketWorkspace() {
         setZigZagSwings(window.zigzagSwings);
         setHoveredCandle(null);
         setSelectedPatternKey(null);
+        setSelectedCalibrationCandidate(null);
+        setCalibrationFocusRange(null);
         setFocusAnchorTime(anchorTime);
         requestAnimationFrame(() => {
           document.getElementById("market-chart-section")?.scrollIntoView({
@@ -649,6 +663,103 @@ export function MarketWorkspace() {
       }
     },
     [coverage, fetchWindow, timeframe],
+  );
+
+  const handleSelectCalibrationCandidate = useCallback(
+    (candidate: PatternCalibrationCandidate | null) => {
+      setSelectedCalibrationCandidate(candidate);
+      setCalibrationFocusRange(null);
+      if (!candidate) return;
+      setSelectedPatternKey(null);
+      setFocusAnchorTime(null);
+    },
+    [],
+  );
+
+  const handleFocusCalibrationCandidate = useCallback(
+    async (candidate: PatternCalibrationCandidate) => {
+      setSelectedCalibrationCandidate(candidate);
+      setSelectedPatternKey(null);
+      setFocusAnchorTime(null);
+      if (!timeframe || !coverage?.first_open_time || !coverage.last_closed_open_time) {
+        setCalibrationFocusRange({ from: candidate.start_time, to: candidate.end_time });
+        return;
+      }
+
+      const interval = timeframeToMs(timeframe);
+      const startMs = Date.parse(candidate.start_time);
+      const endMs = Date.parse(candidate.end_time);
+      if (!Number.isFinite(startMs) || !Number.isFinite(endMs)) return;
+
+      const firstMs = Date.parse(coverage.first_open_time);
+      const lastMs = Date.parse(coverage.last_closed_open_time);
+      const fromMs = Math.max(firstMs, startMs - interval * 40);
+      const toMs = Math.min(lastMs, endMs + interval * 40);
+
+      const loadedFromMs = candles.length > 0 ? Date.parse(candles[0].open_time) : Number.NaN;
+      const loadedToMs = candles.length > 0 ? Date.parse(candles[candles.length - 1].open_time) : Number.NaN;
+      const contextAlreadyLoaded =
+        Number.isFinite(loadedFromMs) &&
+        Number.isFinite(loadedToMs) &&
+        loadedFromMs <= fromMs &&
+        loadedToMs >= toMs;
+
+      if (!contextAlreadyLoaded) {
+        let fetchFromMs = fromMs;
+        let fetchToMs = toMs;
+        if (Number.isFinite(loadedFromMs) && Number.isFinite(loadedToMs)) {
+          const unionFromMs = Math.min(loadedFromMs, fromMs);
+          const unionToMs = Math.max(loadedToMs, toMs);
+          const unionBars = Math.max(1, Math.ceil((unionToMs - unionFromMs) / interval) + 1);
+          if (unionBars <= 5000) {
+            fetchFromMs = unionFromMs;
+            fetchToMs = unionToMs;
+          }
+        }
+        const limit = Math.min(
+          5000,
+          Math.max(1, Math.ceil((fetchToMs - fetchFromMs) / interval) + 1),
+        );
+        const requestId = ++requestIdRef.current;
+        setLoading(true);
+        setError(null);
+        setHoveredCandle(null);
+
+        try {
+          const window = await fetchWindow(
+            timeframe,
+            new Date(fetchFromMs).toISOString(),
+            new Date(fetchToMs).toISOString(),
+            limit,
+          );
+          if (requestId !== requestIdRef.current) return;
+          setCandles((current) => mergeByTime(current, window.candles));
+          setIndicators((current) => mergeByTime(current, window.indicators));
+          setEvents((current) => mergeEvents(current, window.events));
+          setPatterns((current) => mergePatterns(current, window.patterns));
+          setPivots((current) => mergePivots(current, window.pivots));
+          setPatternTransitions((current) =>
+            mergePatternTransitions(current, window.patternTransitions),
+          );
+          setZigZagSwings((current) => mergeZigZagSwings(current, window.zigzagSwings));
+        } catch (reason: unknown) {
+          if (requestId !== requestIdRef.current) return;
+          setError(reason instanceof Error ? reason.message : "Navigation vers le candidat impossible.");
+          return;
+        } finally {
+          if (requestId === requestIdRef.current) setLoading(false);
+        }
+      }
+
+      setCalibrationFocusRange({ from: candidate.start_time, to: candidate.end_time });
+      requestAnimationFrame(() => {
+        document.getElementById("market-chart-section")?.scrollIntoView({
+          behavior: "smooth",
+          block: "start",
+        });
+      });
+    },
+    [candles, coverage, fetchWindow, timeframe],
   );
 
   const fetchInitialWindow = useCallback(
@@ -709,6 +820,8 @@ export function MarketWorkspace() {
         setPatternStatus(nextPatternStatus);
         setZigZagStatus(nextZigZagStatus);
         setSelectedPatternKey(null);
+        setSelectedCalibrationCandidate(null);
+        setCalibrationFocusRange(null);
         setHoveredCandle(null);
         setError(null);
       } catch (reason: unknown) {
@@ -741,6 +854,8 @@ export function MarketWorkspace() {
       setTimeframe(selectedTimeframe);
       setLoadedDefinition(null);
       setFocusAnchorTime(null);
+      setSelectedCalibrationCandidate(null);
+      setCalibrationFocusRange(null);
       setLoading(true);
       setError(null);
       setHoveredCandle(null);
@@ -759,6 +874,8 @@ export function MarketWorkspace() {
         setPatternStatus(nextPatternStatus);
         setZigZagStatus(nextZigZagStatus);
         setSelectedPatternKey(null);
+        setSelectedCalibrationCandidate(null);
+        setCalibrationFocusRange(null);
       } catch (reason: unknown) {
         if (requestId !== requestIdRef.current) return;
         setCandles([]);
@@ -801,11 +918,7 @@ export function MarketWorkspace() {
       setCandles((current) => mergeByTime(current, older.candles));
       setIndicators((current) => mergeByTime(current, older.indicators));
       setEvents((current) => mergeEvents(current, older.events));
-      setPatterns((current) => {
-        const byKey = new Map(current.map((item) => [item.pattern_key, item]));
-        for (const item of older.patterns) byKey.set(item.pattern_key, item);
-        return [...byKey.values()].sort((a, b) => Date.parse(a.detected_at) - Date.parse(b.detected_at));
-      });
+      setPatterns((current) => mergePatterns(current, older.patterns));
       setPivots((current) => mergePivots(current, older.pivots));
       setPatternTransitions((current) =>
         mergePatternTransitions(current, older.patternTransitions),
@@ -824,6 +937,8 @@ export function MarketWorkspace() {
     setError(null);
     setHoveredCandle(null);
     setFocusAnchorTime(null);
+    setSelectedCalibrationCandidate(null);
+    setCalibrationFocusRange(null);
 
     try {
       const [nextCoverages, nextIndicatorRegistry, nextEventRegistry, nextPatternRegistry, nextZigZagDefinition] = await Promise.all([fetchMarketCoverage(), fetchIndicatorRegistry(), fetchEventRegistry(), fetchPatternRegistry(), fetchZigZagRegistry()]);
@@ -1164,7 +1279,7 @@ export function MarketWorkspace() {
                   <div className="space-y-2">
                     <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Figures filtrées</p>
                     {patternList.slice(0, 12).map((pattern) => (
-                      <button key={pattern.pattern_key} type="button" className={`w-full rounded-md border p-2 text-left text-xs ${selectedPatternKey === pattern.pattern_key ? "bg-muted" : "bg-background/60 hover:bg-muted/40"}`} onClick={() => setSelectedPatternKey((current) => current === pattern.pattern_key ? null : pattern.pattern_key)}>
+                      <button key={pattern.pattern_key} type="button" className={`w-full rounded-md border p-2 text-left text-xs ${selectedPatternKey === pattern.pattern_key ? "bg-muted" : "bg-background/60 hover:bg-muted/40"}`} onClick={() => { setSelectedCalibrationCandidate(null); setCalibrationFocusRange(null); setSelectedPatternKey((current) => current === pattern.pattern_key ? null : pattern.pattern_key); }}>
                         <div className="flex items-center justify-between gap-2"><span className="truncate font-medium">{pattern.label}</span><span>Q {formatNumber(patternQuality(pattern), 0)}</span></div>
                         <p className="mt-1 text-[11px] text-muted-foreground">{PATTERN_STATUS_LABELS[pattern.status]} · {formatDate(pattern.detected_at)}</p>
                       </button>
@@ -1215,6 +1330,7 @@ export function MarketWorkspace() {
                     <Button type="button" size="sm" variant={showZigZag ? "default" : "outline"} onClick={() => setShowZigZag((value) => !value)}>ZigZag</Button>
                     <Button type="button" size="sm" variant={showPatterns ? "default" : "outline"} onClick={() => setShowPatterns((value) => !value)}>Patterns</Button>
                     <Button type="button" size="sm" variant={showEvents ? "default" : "outline"} onClick={() => setShowEvents((value) => !value)}>Events</Button>
+                    <Button type="button" size="sm" variant={bottomTab === "calibration" ? "default" : "outline"} onClick={() => { setBottomTab("calibration"); setBottomCollapsed(false); }}>Calibration</Button>
                     <Button type="button" size="sm" variant="outline" onClick={() => setBottomTab("explorer")}>Explorer</Button>
                   </div>
                 </div>
@@ -1240,6 +1356,8 @@ export function MarketWorkspace() {
                     patternTransitions={visiblePatternTransitions}
                     zigzagSwings={zigzagSwings}
                     selectedPattern={selectedPattern}
+                    calibrationCandidate={selectedCalibrationCandidate}
+                    calibrationFocusRange={calibrationFocusRange}
                     enabledSeries={enabledSeries}
                     showEvents={showEvents}
                     showPatterns={showPatterns}
@@ -1313,6 +1431,7 @@ export function MarketWorkspace() {
                 <div className="flex min-w-0 gap-1 overflow-x-auto">
                   <BottomTabButton label="Résultats" active={bottomTab === "results"} onClick={() => { setBottomTab("results"); setBottomCollapsed(false); }} />
                   <BottomTabButton label="Occurrences" active={bottomTab === "occurrences"} onClick={() => { setBottomTab("occurrences"); setBottomCollapsed(false); }} />
+                  <BottomTabButton label="Calibration" active={bottomTab === "calibration"} onClick={() => { setBottomTab("calibration"); setBottomCollapsed(false); }} />
                   <BottomTabButton label="Bibliothèque / comparaison" active={bottomTab === "explorer"} onClick={() => { setBottomTab("explorer"); setBottomCollapsed(false); }} />
                 </div>
                 <div className="flex shrink-0 items-center gap-2 pl-2">
@@ -1324,6 +1443,16 @@ export function MarketWorkspace() {
                 <div className="min-h-0 flex-1 overflow-auto p-2">
                   {bottomTab === "results" ? <ForwardAnalysisResultsPanel result={forwardResult} view="summary" /> : null}
                   {bottomTab === "occurrences" ? <ForwardAnalysisResultsPanel result={forwardResult} view="occurrences" /> : null}
+                  {bottomTab === "calibration" && timeframe ? (
+                    <PatternCalibrationPanel
+                      key={`calibration:${timeframe}`}
+                      timeframe={timeframe}
+                      patternRegistry={patternRegistry}
+                      selectedCandidate={selectedCalibrationCandidate}
+                      onSelectCandidate={handleSelectCalibrationCandidate}
+                      onFocusCandidate={(candidate) => void handleFocusCalibrationCandidate(candidate)}
+                    />
+                  ) : null}
                   {bottomTab === "explorer" && timeframe ? (
                     <ContextExplorerPanel
                       key={`explorer:${timeframe}`}

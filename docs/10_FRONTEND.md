@@ -277,3 +277,65 @@ Alt+0  restaurer la disposition par défaut
 Les raccourcis sont ignorés lorsqu'un champ de saisie, un select ou un élément éditable possède le focus.
 
 Sous le breakpoint desktop, le layout empilé existant reste prioritaire ; les poignées de redimensionnement sont masquées.
+
+
+## P8B — Pattern Calibration Frontend
+
+P8B ajoute une inspection visuelle des diagnostics P8A dans le workbench chart-first existant. Le graphique reste la surface principale et aucun calcul de détection n'est déplacé vers le navigateur.
+
+### Flux
+
+```text
+pattern_calibration_runs / pattern_candidate_diagnostics
+                    ↓
+       FastAPI /pattern-calibration/*
+                    ↓
+     pattern-calibration API adapter
+                    ↓
+       PatternCalibrationPanel
+                    ↓ sélection
+             MarketWorkspace
+                    ↓
+        TradingViewChart overlay
+```
+
+### Onglet Calibration
+
+Le panneau inférieur P7D ajoute un onglet `Calibration` avec :
+
+- snapshot/version P8A ;
+- compteurs P5 et ZigZag ;
+- résumé comparatif par `pattern_type` ;
+- filtres `pivot_source`, accepted/rejected, famille et type ;
+- navigateur de candidats ;
+- inspecteur des points, métriques, flags et raisons de rejet.
+
+Les taux d'acceptation sont descriptifs. L'UI ne classe jamais P5 ou ZigZag comme « meilleur ».
+
+### Navigation candidat → chart
+
+Sélectionner un candidat dans la liste ne modifie pas la fenêtre visible du chart : cela sélectionne uniquement le diagnostic et prépare son overlay. La navigation historique est une action explicite `Voir sur le chart`.
+
+Lorsque cette action demande une période qui n'est pas déjà chargée, P8B charge une fenêtre autour de `start_time..end_time` et **fusionne** ces données avec celles déjà présentes au lieu de remplacer le chart courant. Le focus zoome ensuite avec marge sur la structure. Le candidat est rendu dans une couche dédiée :
+
+- couleur selon la source de pivots ;
+- trait plein si accepté, pointillé si rejeté ;
+- points constitutifs marqués sur leur temps géométrique ;
+- `confirmed_at` et `detected_at` restent affichés dans l'inspecteur.
+
+Le polyline diagnostic relie uniquement les points fournis par P8A. Le frontend ne recalcule pas les trendlines, l'ATR, la classification géométrique ni les règles P5.v2.
+
+### Déduplication P5
+
+Pour un candidat `p5_pivots` accepté, `retained_in_p5_registry=false` est présenté comme « accepté · dédupliqué ». Cela distingue passage des règles et conservation finale dans le registry P5.
+
+### Non-responsabilités
+
+P8B ne modifie pas :
+
+- `p5.v2` ;
+- `p7c.v1` ;
+- les patterns de production ;
+- les seuils de calibration ;
+- les outcomes P6/P7 ;
+- le schéma PostgreSQL.
