@@ -1,5 +1,7 @@
 # BTC Analytics
 
+> **Prototype historique — développement arrêté.** Cette version est conservée comme référence pour les expérimentations d'analyse quantitative. La [V2](https://github.com/Ax07-AI/btc_analytics_v2) documente une refonte architecturale distincte.
+
 Application locale d'analyse technique de Binance Spot `BTCUSDC`.
 
 ```text
